@@ -34,7 +34,7 @@ export const Csv = {
         Csv.text(Calc.personName(Calc.txAuthor(state, t)))
       ].join(';'));
     }
-    return '﻿' + lines.join('\r\n') + '\r\n';
+    return '\ufeff' + lines.join('\r\n') + '\r\n';
   },
 
   fileName(today) { return 'budget-di-casa-' + today + '.csv'; }

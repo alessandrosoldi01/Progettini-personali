@@ -406,7 +406,6 @@ textarea.csv{width:100%;height:220px;border-radius:14px;border:1px solid var(--r
 .spinner{display:inline-block;width:18px;height:18px;border:2.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .9s linear infinite;flex:none}
 /* ---------- Avvio ---------- */
 .splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg-solid);color:var(--text);padding:var(--sat) 24px var(--sab);transition:opacity .35s var(--ease),visibility .35s}
-.splash::before{content:"";position:absolute;inset:0;background:var(--bg);z-index:-1}
 .splash img{width:96px;height:96px;border-radius:24px;box-shadow:var(--shadow);animation:breathe 2.4s ease-in-out infinite}
 .splash-title{margin:12px 0 0;font-size:24px;font-weight:700;letter-spacing:-.4px}
 .splash-sub{margin:0;font-size:14px;color:var(--muted);min-height:20px;text-align:center}
@@ -443,6 +442,12 @@ textarea.csv{width:100%;height:220px;border-radius:14px;border:1px solid var(--r
 .onb-card{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 12px;border-radius:14px;background:var(--row-strong);border:1px solid var(--rb);width:100%;text-align:left;color:var(--text)}
 .onb-card .mini{width:44px;height:30px}
 .onb-card .pl{flex:1;min-width:0}
+.onb-card .pt{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.onb-card .ps{font-size:13px;color:var(--muted);margin-top:1px}
+.onb-card > svg{color:var(--muted)}
+.onb .syncbar{margin:14px 0 0}
+.onb .form-err{margin-top:14px}
+.onb-foot .linkbtn{align-self:center}
 .catchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding:0;list-style:none}
 .catchips li{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border-radius:12px;background:var(--row-strong);border:1px solid var(--rb);font-size:13px;font-weight:600}
 .catchips svg{color:var(--accent-ink)}
@@ -485,4 +490,10 @@ textarea.csv{width:100%;height:220px;border-radius:14px;border:1px solid var(--r
 .wcard-ro{font-size:12px;font-weight:700;opacity:.95}
 .sheet-in .lead{font-size:15px}
 .version{margin:18px 24px 0;font-size:12px;color:var(--muted);text-align:center}
+.noscript{margin:40px 24px;font-size:16px;text-align:center}
+.mn-today{gap:8px;flex-wrap:wrap}
+.mn-today .loadrow{margin:0;min-height:44px}
+.loadrow .linkbtn{margin:-10px 0}
+.box-foot .linkbtn{margin:0}
+.csub .linkbtn{margin:-12px 0;font-size:12px}
 @media (prefers-reduced-motion:reduce){.splash img{animation:none}.syncbar.busy svg{animation:none}}

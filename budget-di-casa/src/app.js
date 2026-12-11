@@ -177,6 +177,8 @@ export const App = {
   finishOnboarding(later) {
     if (later) Prefs.setLater(App.uid, true);
     App.onboarding = false;
+    App.sel = null; // la Home parte dalla prima carta
+
     App.decide();
   },
   maybeSeed(s) {

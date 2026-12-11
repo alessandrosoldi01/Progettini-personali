@@ -1,0 +1,92 @@
+/* Build statica per GitHub Pages: ../docs/budget/ (percorsi tutti relativi, funziona sotto qualsiasi sottocartella).
+   - JS e CSS in bundle con esbuild, nomi con hash (cache sicura);
+   - index.html e sw.js generati dai modelli in src/ (versione e lista dei file da tenere offline);
+   - copia di public/ (manifest e icone, già generate da scripts/icons.mjs e committate).
+   Uso: npm run build */
+import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { STARTUP_DEVICES, startupFile, startupMedia } from './devices.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const docs = path.resolve(root, '..', 'docs');
+const out = path.join(docs, 'budget');
+
+async function listFiles(dir) {
+  const res = [];
+  for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) res.push(...await listFiles(p)); else res.push(p);
+  }
+  return res.sort();
+}
+
+/** Versione riproducibile: versione del package + impronta di sorgenti, file pubblici e dipendenze. */
+async function computeVersion(pkg) {
+  const h = createHash('sha256');
+  const files = [...await listFiles(path.join(root, 'src')), ...await listFiles(path.join(root, 'public')), path.join(root, 'package-lock.json')];
+  for (const f of files) { h.update(path.relative(root, f)); h.update(await fs.readFile(f)); }
+  return pkg.version + '-' + h.digest('hex').slice(0, 8);
+}
+
+const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+const version = await computeVersion(pkg);
+
+await fs.rm(out, { recursive: true, force: true });
+await fs.mkdir(out, { recursive: true });
+
+const result = await build({
+  absWorkingDir: root,
+  entryPoints: { app: 'src/main.js', style: 'src/styles/app.css' },
+  bundle: true,
+  format: 'esm',
+  target: ['es2020', 'safari15', 'chrome100', 'firefox100'],
+  minify: true,
+  sourcemap: false,
+  legalComments: 'eof',
+  charset: 'utf8',
+  entryNames: '[name].[hash]',
+  outdir: out,
+  metafile: true,
+  define: { __APP_VERSION__: JSON.stringify(version) },
+  logLevel: 'warning'
+});
+
+const outputs = Object.keys(result.metafile.outputs).map(p => path.relative(out, path.resolve(root, p)).split(path.sep).join('/'));
+const js = outputs.find(f => /^app\.[A-Z0-9]+\.js$/i.test(f));
+const css = outputs.find(f => /^style\.[A-Z0-9]+\.css$/i.test(f));
+if (!js || !css) throw new Error('Bundle non trovato: ' + outputs.join(', '));
+
+// file pubblici (manifest, icone)
+for (const f of await listFiles(path.join(root, 'public'))) {
+  const rel = path.relative(path.join(root, 'public'), f);
+  await fs.mkdir(path.dirname(path.join(out, rel)), { recursive: true });
+  await fs.copyFile(f, path.join(out, rel));
+}
+
+// index.html
+const exists = async p => { try { await fs.access(p); return true; } catch (e) { return false; } };
+const startupLinks = [];
+for (const d of STARTUP_DEVICES) {
+  const file = 'icons/' + startupFile(d);
+  if (await exists(path.join(out, file))) startupLinks.push('<link rel="apple-touch-startup-image" media="' + startupMedia(d) + '" href="' + file + '">');
+}
+let html = await fs.readFile(path.join(root, 'src', 'index.html'), 'utf8');
+html = html.replace('__CSS__', css).replace('__JS__', js).replace('<!--STARTUP_IMAGES-->', startupLinks.join('\n'));
+await fs.writeFile(path.join(out, 'index.html'), html);
+
+// service worker: guscio dell'app da tenere offline (non le schermate di avvio né le icone grandi)
+const shell = ['index.html', js, css, 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
+for (const f of shell) if (!await exists(path.join(out, f))) throw new Error('Manca ' + f);
+let sw = await fs.readFile(path.join(root, 'src', 'sw.js'), 'utf8');
+sw = sw.replace("'__VERSION__'", JSON.stringify(version)).replace('__ASSETS__', JSON.stringify(shell));
+await fs.writeFile(path.join(out, 'sw.js'), sw);
+
+// GitHub Pages: niente Jekyll
+await fs.writeFile(path.join(docs, '.nojekyll'), '');
+
+const size = async f => (await fs.stat(path.join(out, f))).size;
+console.log('Build ' + version + ' -> ' + path.relative(process.cwd(), out));
+console.log('  ' + js + ' (' + Math.round(await size(js) / 1024) + ' KB), ' + css + ' (' + Math.round(await size(css) / 1024) + ' KB)');

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Icona di Budget di Casa: una casa il cui corpo è una carta "Aurora".
+       Disegno contenuto nella zona sicura delle icone "maskable" (cerchio dell'80%). -->
+  <defs>
+    <radialGradient id="bg" cx="0.82" cy="0.02" r="1.15">
+      <stop offset="0" stop-color="#2B3F99"/>
+      <stop offset="0.5" stop-color="#121735"/>
+      <stop offset="1" stop-color="#0B0D1A"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B6F8E"/>
+      <stop offset="0.55" stop-color="#4338CA"/>
+      <stop offset="1" stop-color="#8B2FC9"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#FF7AB6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <path d="M236 478 L512 262 L788 478" fill="none" stroke="url(#roof)" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="270" y="440" width="484" height="324" rx="58" fill="url(#card)"/>
+  <rect x="270" y="440" width="484" height="324" rx="58" fill="url(#gloss)"/>
+  <rect x="328" y="512" width="92" height="68" rx="16" fill="#FFFFFF" fill-opacity="0.9"/>
+  <path d="M352 512 V580 M396 512 V580 M328 546 H420" stroke="#4338CA" stroke-opacity="0.35" stroke-width="6"/>
+  <path d="M330 676 H560" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="30" stroke-linecap="round"/>
+  <path d="M610 676 H694" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="30" stroke-linecap="round"/>
+</svg>

@@ -1,6 +1,6 @@
 /* Costanti condivise (nessuna dipendenza dal DOM o da Firebase). */
 
-export const NBSP = ' ';
+export const NBSP = '\u00a0';
 export const MINUS = '−';
 export const MAX_CENTS = 99999999; // 999.999,99 €
 export const MAX_INT_DIGITS = 6;

@@ -62,6 +62,16 @@ export const ICON_NAMES = {
   calendar: 'Calendario', repeat: 'Ripetizione', wallet: 'Portafoglio', pencil: 'Matita'
 };
 
+/* Le forme delle icone (costanti qui sopra) diventano elementi SVG con createElementNS: niente innerHTML. */
+const SHAPES = {};
+function shapes(name) {
+  if (!SHAPES[name]) {
+    SHAPES[name] = Array.from(ICONS[name].matchAll(/<(path|circle|rect)\s([^>]*?)\/>/g), m =>
+      [m[1], Array.from(m[2].matchAll(/([a-z-]+)="([^"]*)"/g), a => [a[1], a[2]])]);
+  }
+  return SHAPES[name];
+}
+
 export function icon(name, size, sw) {
   const s = document.createElementNS(SVGNS, 'svg');
   const n = String(size || 20);
@@ -69,6 +79,10 @@ export function icon(name, size, sw) {
   s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', String(sw || 1.8));
   s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
   s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
-  s.innerHTML = ICONS[Object.prototype.hasOwnProperty.call(ICONS, name) ? name : 'tag']; // solo costanti
+  for (const [tag, attrs] of shapes(Object.prototype.hasOwnProperty.call(ICONS, name) ? name : 'tag')) {
+    const el = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of attrs) el.setAttribute(k, v);
+    s.appendChild(el);
+  }
   return s;
 }

@@ -35,8 +35,15 @@ export function emulatorTarget(loc, storage) {
   return { host: l.hostname, port: Number(l.port) || (l.protocol === 'https:' ? 443 : 80), origin: l.origin };
 }
 
+/** Progetto fittizio usato con gli emulatori: i test non possono raggiungere il progetto reale. */
+export const EMULATOR_PROJECT_ID = 'demo-budget-di-casa';
+
 export function initFirebase() {
-  const app = initializeApp(firebaseConfig);
+  const emu = emulatorTarget();
+  const config = emu
+    ? Object.assign({}, firebaseConfig, { apiKey: 'demo-api-key', projectId: EMULATOR_PROJECT_ID, authDomain: EMULATOR_PROJECT_ID + '.firebaseapp.com' })
+    : firebaseConfig;
+  const app = initializeApp(config);
   const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
   auth.languageCode = 'it';
   let db;
@@ -50,10 +57,9 @@ export function initFirebase() {
     persistent = false;
     db = initializeFirestore(app, { localCache: memoryLocalCache(), ignoreUndefinedProperties: true });
   }
-  const emu = emulatorTarget();
   if (emu) {
     connectAuthEmulator(auth, emu.origin, { disableWarnings: true });
     connectFirestoreEmulator(db, emu.host, emu.port);
   }
-  return { app, auth, db, persistent, emulator: !!emu, projectId: firebaseConfig.projectId };
+  return { app, auth, db, persistent, emulator: !!emu, projectId: config.projectId };
 }

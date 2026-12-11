@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="aurora" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Budget di Casa</title>
+<meta name="description" content="Il budget di casa di Alessandro e Giulia: carte, spese, giroconti e budget mensile, condivisi in tempo reale.">
+<meta name="theme-color" content="#0B0D1A">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Budget Casa">
+<meta name="application-name" content="Budget di Casa">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<!--STARTUP_IMAGES-->
+<link rel="stylesheet" href="__CSS__">
+<script type="module" src="__JS__"></script>
+</head>
+<body>
+<div id="splash" class="splash">
+  <img src="icons/icon-192.png" alt="" width="96" height="96">
+  <p class="splash-title">Budget di Casa</p>
+  <p class="splash-sub" id="splash-sub" role="status">Avvio…</p>
+</div>
+<noscript><p class="noscript">Per usare Budget di Casa serve JavaScript.</p></noscript>
+<div id="app"><main id="main" tabindex="-1"></main></div>
+<nav id="nav" class="nav" aria-label="Navigazione principale" hidden></nav>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+<dialog id="dlg-entry" class="full" aria-labelledby="entry-title"></dialog>
+<dialog id="dlg-sheet" class="sheet" aria-labelledby="sheet-title"></dialog>
+<dialog id="dlg-sheet2" class="sheet" aria-labelledby="sheet2-title"></dialog>
+<dialog id="dlg-alert" class="alert" role="alertdialog" aria-labelledby="alert-title" aria-describedby="alert-desc"></dialog>
+</body>
+</html>

@@ -1,0 +1,120 @@
+/* Impostazioni: profilo e uscita, aspetto (solo questo telefono), mese di budget (condiviso),
+   carte (si modificano solo le proprie), categorie, budget, spese ricorrenti. */
+/* global __APP_VERSION__ */
+import { ctx } from '../ctx.js';
+import { h } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { Theme, Toast } from '../ui/ui.js';
+import { Prefs } from '../ui/prefs.js';
+import { SyncBar } from '../ui/syncbar.js';
+import { Money } from '../core/money.js';
+import { Calc } from '../core/calc.js';
+import { createCycle } from '../core/cycle.js';
+import { App } from '../app.js';
+import { Editors } from './editors.js';
+import { Detail } from './detail.js';
+
+export const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'sviluppo';
+
+export const Settings = {
+  render() {
+    const s = App.state, me = s.me, person = Calc.person(me), other = Calc.otherPerson(me);
+    const view = h('div', { class: 'view view-settings' });
+    view.append(h('header', { class: 'hdr' }, h('div', null, h('h1', { class: 'h1', tabindex: '-1' }, 'Impostazioni'))));
+    view.append(SyncBar.el());
+    const group = (id, title, ...kids) => h('section', { class: 'group', 'aria-labelledby': id }, h('h2', { id, tabindex: '-1' }, title), ...kids);
+    const item = (o, ...kids) => h(o.onclick ? 'button' : 'div', Object.assign({ class: 'gitem' + (o.cls ? ' ' + o.cls : ''), type: o.onclick ? 'button' : null }, o.attrs || {}, { onclick: o.onclick || null }), ...kids);
+    const chev = () => h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevr', 18, 2));
+
+    // profilo
+    view.append(group('sec-profile', 'Profilo', h('div', { class: 'glist' },
+      item({}, h('span', { class: 'avatar sm', 'aria-hidden': 'true' }, person.initial),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, 'Accesso come ' + person.name),
+          h('span', { class: 'gs' }, 'Tema ' + person.themeName + ' · dati condivisi con ' + other.name))),
+      item({ cls: 'accent', onclick: () => App.logout({ confirm: true }), attrs: { id: 'btn-logout' } }, icon('logout', 20, 2), h('span', { class: 'gl' }, 'Cambia utente / Esci')))));
+
+    // aspetto (preferenza di questo telefono)
+    const mode = Prefs.get().mode;
+    const modeBtn = (m, l, ic) => h('button', { type: 'button', 'aria-pressed': String(mode === m), 'data-modebtn': m, 'data-fk': 'mode:' + m,
+      onclick: () => {
+        Prefs.set({ mode: m });
+        Theme.apply(me);
+        document.querySelectorAll('[data-modebtn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modebtn === m)));
+      } }, icon(ic, 18, 2), l);
+    view.append(group('sec-look', 'Aspetto', h('div', { class: 'glist' },
+      h('div', { class: 'seg-wrap' }, h('div', { class: 'seg-l', id: 'mode-l' }, 'Tema su questo telefono'),
+        h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'mode-l' }, modeBtn('dark', 'Scuro', 'moon'), modeBtn('light', 'Chiaro', 'sun'))))));
+
+    // mese di budget (condiviso)
+    const cy = App.cy();
+    const cyc = h('select', { class: 'inp', id: 'cycle-start' }, Array.from({ length: 28 }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))));
+    cyc.value = String(cy.start);
+    const cycHint = h('p', { class: 'hint below', id: 'cycle-hint' });
+    const cycText = c => {
+      const l = c.label(App.today());
+      cycHint.textContent = (c.start === 1
+        ? 'Il mese di budget coincide con il mese di calendario.'
+        : 'Ora: ' + c.name(l.y, l.m) + ', ' + c.text(l.y, l.m) + '. Le spese dal ' + c.start + ' in poi contano nel mese dopo.') + ' Vale per tutti e due.';
+    };
+    cycText(cy);
+    cyc.addEventListener('change', () => {
+      const v = Number(cyc.value);
+      cycText(createCycle(v));
+      if (ctx.actions.setCycleStart(v)) Toast.show('Il mese di budget ora parte il ' + v + ': vale anche per ' + other.name + '.');
+    });
+    view.append(group('sec-cycle', 'Mese di budget', h('div', { class: 'glist' },
+      h('div', { class: 'seg-wrap' }, h('label', { class: 'seg-l', for: 'cycle-start' }, 'Il mese di budget parte il giorno'),
+        h('div', { class: 'selw' }, cyc, icon('chev', 16, 2)))), cycHint));
+
+    // carte
+    const cardItem = c => {
+      const mine = Calc.canEditCard(c, App.uid);
+      return item({ onclick: e => (mine ? Editors.card(c, e.currentTarget) : Detail.card(c, e.currentTarget)), attrs: { 'data-fk': 'set-card:' + c.id } },
+        h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name, mine ? null : h('span', { class: 'ro' }, icon('lock', 12, 2.4), 'sola lettura')),
+          h('span', { class: 'gs' }, Calc.personName(c.ownerId) + (c.last4 ? ' · •••• ' + c.last4 : '') + (c.archived ? ' · archiviata' : ''))),
+        h('span', { class: 'gv' }, Money.format(Calc.cardBalance(c, s.transactions, s.preSums))), chev());
+    };
+    const mineActive = s.cards.filter(c => !c.archived && c.ownerUid === App.uid);
+    const othersActive = s.cards.filter(c => !c.archived && c.ownerUid !== App.uid);
+    const archived = s.cards.filter(c => c.archived);
+    view.append(group('sec-cards', 'Carte',
+      h('div', { class: 'glist' }, mineActive.map(cardItem),
+        item({ cls: 'accent', onclick: e => Editors.card(null, e.currentTarget), attrs: { id: 'btn-new-card' } }, icon('plus', 20, 2.2), h('span', { class: 'gl' }, 'Aggiungi carta'))),
+      othersActive.length ? h('div', { class: 'glist mt10' }, othersActive.map(cardItem)) : null,
+      archived.length ? h('div', { class: 'glist mt10' }, archived.map(cardItem)) : null,
+      h('p', { class: 'hint below' }, 'Salviamo solo nome, stile, ultime 4 cifre facoltative e saldo iniziale: mai numero completo, CVV o IBAN. Ognuno modifica solo le proprie carte.')));
+
+    // categorie (condivise)
+    const catItem = c => item({ onclick: e => Editors.category(c, e.currentTarget), attrs: { 'data-fk': 'set-cat:' + c.id } },
+      h('span', { class: 'txic sm', 'aria-hidden': 'true' }, icon(c.icon, 18)),
+      h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name),
+        h('span', { class: 'gs' }, (c.kind === 'income' ? 'Ricarica' : 'Spesa') + (c.archived ? ' · archiviata' : ''))), chev());
+    const cats = s.categories.slice().sort((a, b) => (a.archived - b.archived) || (a.kind === b.kind ? 0 : a.kind === 'expense' ? -1 : 1));
+    view.append(group('sec-cats', 'Categorie', h('div', { class: 'glist' }, cats.map(catItem),
+      item({ cls: 'accent', onclick: e => Editors.category(null, e.currentTarget), attrs: { id: 'btn-new-cat' } }, icon('plus', 20, 2.2), h('span', { class: 'gl' }, 'Aggiungi categoria')))));
+
+    // budget (condiviso)
+    const nb = Object.keys(s.budget.byCategory).length;
+    view.append(group('sec-budget', 'Budget', h('div', { class: 'glist' },
+      item({ onclick: e => Editors.budget(e.currentTarget), attrs: { id: 'btn-budget' } }, icon('wallet', 20, 2),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, 'Budget mensile'),
+          h('span', { class: 'gs' }, nb ? nb + (nb === 1 ? ' categoria con budget' : ' categorie con budget') : 'Nessun budget per categoria')),
+        h('span', { class: 'gv' }, s.budget.totalCents ? Money.format(s.budget.totalCents) : 'Non impostato'), chev()))));
+
+    // spese ricorrenti (condivise)
+    const recItem = r => item({ onclick: e => Editors.recurring(r, e.currentTarget), attrs: { 'data-fk': 'set-rec:' + r.id } }, icon('repeat', 20, 2),
+      h('span', { class: 'gl' }, h('span', { class: 'gt' }, r.description),
+        h('span', { class: 'gs' }, Calc.cardName(s, r.cardId) + ' · ' + Calc.categoryName(s, r.categoryId) + ' · giorno ' + r.day)),
+      h('span', { class: 'gv' }, Money.format(r.amountCents)), chev());
+    view.append(group('sec-rec', 'Spese ricorrenti', h('div', { class: 'glist' }, s.recurring.map(recItem),
+      item({ cls: 'accent', onclick: e => Editors.recurring(null, e.currentTarget), attrs: { id: 'btn-new-rec' } }, icon('plus', 20, 2.2), h('span', { class: 'gl' }, 'Nuova spesa ricorrente'))),
+    h('p', { class: 'hint below' }, 'Ogni mese compaiono nella Home del titolare della carta come “Da confermare”: non registriamo nulla da soli.')));
+
+    view.append(h('p', { class: 'note' }, icon('info', 18, 2), h('span', null,
+      'I dati sono salvati su Firebase e condivisi con ' + other.name + ' in tempo reale. Anche senza rete l’app funziona: le modifiche partono da sole quando torna la connessione.',
+      ctx.fb && !ctx.fb.persistent ? ' Su questo browser la copia offline non è disponibile.' : null)));
+    view.append(h('p', { class: 'version' }, 'Budget di Casa · versione ' + VERSION));
+    return view;
+  }
+};

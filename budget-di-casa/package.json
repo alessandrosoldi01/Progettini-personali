@@ -5,15 +5,15 @@
   "description": "Budget di Casa: PWA per il budget familiare di Alessandro e Giulia (Firebase Auth + Firestore).",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "icons": "node scripts/icons.mjs",
-    "test": "node --test test/unit/",
-    "test:rules": "node scripts/with-emulators.mjs node --test test/rules/",
-    "test:e2e": "node scripts/with-emulators.mjs node test/e2e/run.mjs",
-    "test:all": "npm test && npm run build && node scripts/with-emulators.mjs \"node --test test/rules/ && node test/e2e/run.mjs\"",
+    "test": "node --test \"test/unit/*.test.mjs\"",
+    "test:rules": "node scripts/with-emulators.mjs \"node --test test/rules/rules.test.mjs\"",
+    "test:e2e": "node scripts/with-emulators.mjs \"node test/e2e/run.mjs\"",
+    "test:all": "npm test && npm run build && node scripts/with-emulators.mjs \"node --test test/rules/rules.test.mjs && node test/e2e/run.mjs\"",
     "serve": "node scripts/serve.mjs",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-budget-di-casa"
   },

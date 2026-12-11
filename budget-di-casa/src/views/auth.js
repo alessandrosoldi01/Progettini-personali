@@ -91,7 +91,7 @@ export const Profile = {
     $('#nav').hidden = true;
     $('#main').replaceChildren(h('div', { class: 'chooser' + (keep ? '' : ' anim-in') },
       h('h1', { tabindex: '-1' }, 'Chi sei?'),
-      h('p', { class: 'lead' }, 'Scegli la tua persona. Questo account resterà associato a lei: l’app userà il tuo nome e il tuo tema.'),
+      h('p', { class: 'lead' }, 'Scegli chi sei. Questo account resterà associato per sempre alla persona scelta: l’app userà il tuo nome e il tuo tema.'),
       h('div', { class: 'pcards' }, PEOPLE.map(card)),
       err,
       h('p', { class: 'foot-note' }, 'Account sbagliato? ', h('button', { class: 'linkbtn sm', type: 'button', id: 'profile-logout', onclick: () => App.logout() }, 'Esci'))));

@@ -1,0 +1,866 @@
+/* Test end-to-end dell'app buildata (docs/budget/) con Playwright e l'Emulator Suite di Firebase.
+   - Progetto fittizio "demo-budget-di-casa": il progetto reale non viene mai contattato
+     (ogni richiesta verso host diversi da 127.0.0.1 viene bloccata e fa fallire il test).
+   - Utenti di prova creati qui con password casuali; regole = firestore.rules del repo con uid di prova.
+   - Due "telefoni" (contesti del browser separati, 390x844) per Alessandro e Giulia.
+   Uso: npm run test:e2e  (dopo npm run build). Screenshot nella cartella $E2E_SHOTS
+   (predefinita: cartella temporanea di sistema / budget-di-casa-e2e). */
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from '../../scripts/serve.mjs';
+import { loadPlaywright } from '../../scripts/pw.mjs';
+import * as E from '../helpers/emulators.mjs';
+import { Dates } from '../../src/core/dates.js';
+import { createCycle } from '../../src/core/cycle.js';
+import { Calc } from '../../src/core/calc.js';
+import { Money } from '../../src/core/money.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const docs = path.resolve(root, '..', 'docs');
+const SHOTS = path.resolve(process.env.E2E_SHOTS || path.join(os.tmpdir(), 'budget-di-casa-e2e'));
+const VIEWPORT = { width: 390, height: 844 };
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const norm = s => String(s === null || s === undefined ? '' : s).replace(/[  ]/g, ' ').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
+const eur = cents => norm(Money.format(cents));
+
+/* ---------------- Console: nessun errore, salvo quelli attesi in fasi precise ---------------- */
+const TOLERATED = {
+  'login-errato': [/status of 400/],
+  'scritture-vietate': [/permission|insufficient/i],
+  // senza rete il canale di Firestore (WebChannel) prova a caricare un'immagine di test da google.com:
+  // la CSP la blocca (nessuna richiesta esce dal telefono) e il browser lo segnala in console
+  offline: [/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_IO_SUSPENDED|Could not reach Cloud Firestore|WebChannel|transport errored|Failed to fetch|net::ERR/i,
+    /^Loading the image 'https:\/\/www\.google\.com\/images\/cleardot\.gif\?zx=\w+' violates the following Content Security Policy directive: "img-src 'self' data:"/],
+  estraneo: [/permission|insufficient/i]
+};
+let phase = 'avvio';
+let prevPhase = null;
+let phaseAt = 0;
+const problems = [];
+const tolerated = [];
+const external = new Set();     // richieste verso altri host arrivate alla rete (vietate)
+const outside = new Map();      // richieste verso altri host viste dal browser -> esito
+function setPhase(p) { prevPhase = phase; phase = p; phaseAt = Date.now(); }
+function record(who, type, msg) {
+  const pats = (TOLERATED[phase] || []).concat(Date.now() - phaseAt < 15000 ? (TOLERATED[prevPhase] || []) : []);
+  (pats.some(r => r.test(msg)) ? tolerated : problems).push('[' + phase + '] ' + who + ' ' + type + ': ' + String(msg).slice(0, 400));
+}
+const isLocal = u => u.protocol === 'data:' || u.protocol === 'blob:' || u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+
+/* ---------------- Passi ---------------- */
+const results = [];
+const latency = [];
+const phones = [];
+let failed = false;
+async function step(name, fn) {
+  if (failed) return;
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push(name);
+    console.log('  ✓ ' + name + ' (' + (Date.now() - t0) + ' ms)');
+  } catch (e) {
+    failed = true;
+    console.log('  ✗ ' + name + '\n    ' + String((e && e.stack) || e).split('\n').slice(0, 6).join('\n    '));
+    for (const p of phones) {
+      if (p.page.isClosed()) continue;
+      await p.page.screenshot({ path: path.join(SHOTS, 'ERRORE-' + p.name + '.png') }).catch(() => {});
+    }
+  }
+}
+
+async function waitFor(fn, desc, timeout) {
+  const end = Date.now() + (timeout || 15000);
+  let last = null;
+  for (;;) {
+    try { const v = await fn(); if (v) return v; last = null; } catch (e) { last = e; }
+    if (Date.now() > end) throw new Error('Tempo scaduto: ' + (typeof desc === 'function' ? desc() : desc) + (last ? ' (' + last.message + ')' : ''));
+    await sleep(120);
+  }
+}
+async function textOf(page, sel) {
+  const loc = page.locator(sel).first();
+  if (!(await loc.count())) return null;
+  return norm(await loc.textContent({ timeout: 2000 }));
+}
+async function expectText(page, sel, expected, timeout) {
+  let cur = null;
+  await waitFor(async () => {
+    cur = await textOf(page, sel);
+    if (cur === null) return false;
+    return typeof expected === 'string' ? cur === norm(expected) : expected.test(cur);
+  }, () => sel + ' deve essere «' + expected + '», ora è «' + cur + '»', timeout);
+}
+async function expectContains(page, sel, part, yes, timeout) {
+  let cur = null;
+  await waitFor(async () => {
+    cur = (await textOf(page, sel)) || '';
+    return cur.includes(norm(part)) === (yes !== false);
+  }, () => sel + (yes === false ? ' NON' : '') + ' deve contenere «' + part + '», ora: «' + String(cur).slice(0, 200) + '»', timeout);
+}
+async function splashGone(page) {
+  await page.waitForFunction(() => { const s = document.getElementById('splash'); return !s || s.classList.contains('hide'); }, null, { timeout: 20000 });
+  await sleep(450);
+}
+async function shot(page, name, opts) {
+  await sleep(450); // animazioni di entrata
+  await page.screenshot(Object.assign({ path: path.join(SHOTS, name + '.png') }, opts || {}));
+}
+async function noOverflow(page, label) {
+  const r = await page.evaluate(() => {
+    const de = document.documentElement;
+    const res = { scrollWidth: de.scrollWidth, clientWidth: de.clientWidth, body: document.body.scrollWidth, dialogs: [] };
+    for (const d of document.querySelectorAll('dialog[open]')) res.dialogs.push({ id: d.id, sw: d.scrollWidth, cw: d.clientWidth });
+    return res;
+  });
+  assert.ok(r.scrollWidth <= r.clientWidth + 1 && r.body <= r.clientWidth + 1, 'overflow orizzontale (' + label + '): ' + JSON.stringify(r));
+  for (const d of r.dialogs) assert.ok(d.sw <= d.cw + 1, 'overflow orizzontale nel dialogo ' + d.id + ' (' + label + '): ' + JSON.stringify(d));
+}
+/** Pulsanti con un nome accessibile, campi con un'etichetta. */
+async function a11y(page, label) {
+  const bad = await page.evaluate(() => {
+    const out = [];
+    const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const name = el => (el.getAttribute('aria-label') || el.textContent || '').trim() ||
+      (el.getAttribute('aria-labelledby') || '').split(' ').map(id => (document.getElementById(id) || {}).textContent || '').join('').trim();
+    const scope = document.querySelector('dialog[open]') ? Array.from(document.querySelectorAll('dialog[open]')) : [document.getElementById('main'), document.getElementById('nav')];
+    for (const root of scope) {
+      if (!root) continue;
+      for (const b of root.querySelectorAll('button')) if (visible(b) && !name(b)) out.push('pulsante senza nome: ' + b.outerHTML.slice(0, 120));
+      for (const i of root.querySelectorAll('input, select, textarea')) {
+        if (i.type === 'hidden') continue;
+        const ok = (i.labels && i.labels.length) || i.getAttribute('aria-label') || i.getAttribute('aria-labelledby');
+        if (!ok) out.push('campo senza etichetta: ' + i.outerHTML.slice(0, 120));
+      }
+    }
+    return out;
+  });
+  assert.deepEqual(bad, [], 'accessibilità (' + label + ')');
+}
+
+/* ---------------- Telefoni (contesti del browser) ---------------- */
+let browser;
+let srv;
+async function newPhone(name, server) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    locale: 'it-IT', timezoneId: 'Europe/Rome', colorScheme: 'dark', serviceWorkers: 'allow'
+  });
+  await context.route(/.*/, route => {
+    const u = new URL(route.request().url());
+    if (isLocal(u)) return route.continue();
+    external.add(u.href);
+    return route.abort();
+  });
+  // il browser segnala anche le richieste fermate dalla CSP: devono risultare tutte bloccate così
+  context.on('request', req => { const u = new URL(req.url()); if (!isLocal(u)) outside.set(req, { url: u.href, failure: null }); });
+  context.on('requestfailed', req => { const o = outside.get(req); if (o) o.failure = (req.failure() || {}).errorText || '?'; });
+  context.on('requestfinished', req => { const o = outside.get(req); if (o) o.failure = 'COMPLETATA'; });
+  const page = await context.newPage();
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') record(name, m.type(), m.text()); });
+  page.on('pageerror', e => record(name, 'pageerror', String((e && e.message) || e)));
+  const phone = { name, context, page, url: (server || srv).appUrl + '?emulator=1' };
+  phones.push(phone);
+  return phone;
+}
+async function login(p, u) {
+  await p.page.fill('#login-email', u.email);
+  await p.page.fill('#login-password', u.password);
+  await p.page.click('#login-submit');
+}
+async function addCard(page, trigger, c) {
+  await page.click(trigger);
+  await page.waitForSelector('#dlg-sheet[open] #ce-name');
+  await page.fill('#ce-name', c.name);
+  if (c.last4) await page.fill('#ce-l4', c.last4);
+  if (c.init) await page.fill('#ce-init', c.init);
+  if (c.style) await page.click('#dlg-sheet .swatch[data-style="' + c.style + '"]');
+  await page.click('#ce-save');
+  await page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+}
+async function keypad(page, keys) {
+  for (const k of keys) await page.click('#dlg-entry .key[data-k="' + k + '"]');
+}
+const cardsOf = page => page.evaluate(() => window.__bdcTest.state().cards.map(c => ({ id: c.id, name: c.name, ownerId: c.ownerId })));
+const txs = async () => (await E.adminList('transactions')).map(d => Object.assign({ id: d.id }, d.data));
+
+/* ============================================================================================ */
+const U = E.testUsers();
+const today = Dates.today();
+const cy27 = createCycle(27);
+const curM = cy27.label(today);
+await fs.mkdir(SHOTS, { recursive: true });
+console.log('Budget di Casa · E2E (oggi ' + today + ', mese di budget ' + cy27.name(curM.y, curM.m) + ') · screenshot in ' + SHOTS);
+
+let A, G;
+let ids = {};
+let tmpRoot = null;
+let srv2 = null;
+
+try {
+  await step('Emulatori pronti: dati puliti, utenti di prova, regole del repo con uid di prova', async () => {
+    await E.waitForEmulators();
+    await E.clearFirestore();
+    await E.clearAuth();
+    for (const u of Object.values(U)) await E.createUser(u);
+    await E.loadRules(await E.rulesWith(U.ale.uid, U.giu.uid));
+    await fs.access(path.join(docs, 'budget', 'index.html'));
+  });
+  srv = await startServer({ port: 0 });
+  const { chromium } = loadPlaywright();
+  browser = await chromium.launch();
+  A = await newPhone('Alessandro');
+
+  await step('Login: schermata di accesso, errori chiari', async () => {
+    await A.page.goto(A.url);
+    await A.page.waitForSelector('#login-email');
+    await splashGone(A.page);
+    await noOverflow(A.page, 'login');
+    await a11y(A.page, 'login');
+    await shot(A.page, 'login');
+    await A.page.click('#login-submit');
+    await expectText(A.page, '#login-err', 'Scrivi la tua email.');
+    setPhase('login-errato');
+    await A.page.fill('#login-email', U.ale.email);
+    await A.page.fill('#login-password', 'password-sbagliata');
+    await A.page.click('#login-submit');
+    await expectText(A.page, '#login-err', 'Email o password non corrette.');
+    setPhase('accesso');
+  });
+
+  await step('Alessandro: accesso e “Chi sei?” al primo accesso', async () => {
+    await login(A, U.ale);
+    await A.page.waitForSelector('.pcard[data-person="ale"]', { timeout: 20000 });
+    await expectText(A.page, '#main h1', 'Chi sei?');
+    await splashGone(A.page);
+    await a11y(A.page, 'chi sei');
+    await shot(A.page, 'chi-sei');
+    await A.page.click('.pcard[data-person="ale"]');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await expectText(A.page, '#alert-title', 'Sei Alessandro?');
+    await A.page.click('#dlg-alert .btn-primary');
+    await A.page.waitForSelector('#onb-add-card', { timeout: 20000 });
+    const settings = await E.adminList('settings');
+    const prof = settings.find(d => d.id === 'profile-' + U.ale.uid);
+    assert.ok(prof && prof.data.personId === 'ale' && prof.data.uid === U.ale.uid, 'settings/profile-<uid> non salvato');
+    assert.ok(settings.some(d => d.id === 'person-ale'), 'prenotazione della persona mancante');
+    assert.equal(await A.page.evaluate(() => document.documentElement.dataset.theme), 'aurora');
+  });
+
+  await step('Alessandro: configurazione iniziale (carte con saldo iniziale, categorie predefinite)', async () => {
+    await waitFor(async () => (await E.adminList('categories')).length === 13, '13 categorie predefinite create');
+    await A.page.click('#onb-start');
+    await expectText(A.page, '#onb-err', /Aggiungi almeno una carta/);
+    // ultime 4 cifre: un numero completo viene ridotto alle ultime 4 e segnalato
+    await A.page.click('#onb-add-card');
+    await A.page.waitForSelector('#dlg-sheet[open] #ce-name');
+    await A.page.fill('#ce-name', 'Carta Intesa');
+    await A.page.fill('#ce-l4', '4111 1111 1111 4821');
+    assert.equal(await A.page.inputValue('#ce-l4'), '4821');
+    await expectText(A.page, '#ce-l4-err', /ultime 4 cifre/);
+    await A.page.fill('#ce-init', '1.250,00');
+    await noOverflow(A.page, 'nuova carta');
+    await a11y(A.page, 'nuova carta');
+    await shot(A.page, 'nuova-carta');
+    await A.page.click('#ce-save');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await A.page.waitForSelector('.onb-card');
+    await addCard(A.page, '#onb-add-card', { name: 'Revolut', init: '300', style: 'notte' });
+    await waitFor(async () => (await A.page.locator('.onb-card').count()) === 2, 'due carte nella configurazione');
+    await shot(A.page, 'configurazione', { fullPage: true });
+    await A.page.click('#onb-start');
+    await A.page.waitForSelector('#home-total');
+    await expectText(A.page, '#home-total', eur(155000));
+    const cards = await cardsOf(A.page);
+    ids.intesa = cards.find(c => c.name === 'Carta Intesa').id;
+    ids.revolut = cards.find(c => c.name === 'Revolut').id;
+    const stored = (await E.adminList('cards')).find(d => d.id === ids.intesa).data;
+    assert.equal(stored.initialCents, 125000);
+    assert.equal(stored.last4, '4821');
+    assert.equal(stored.ownerUid, U.ale.uid);
+  });
+
+  G = await newPhone('Giulia');
+  await step('Giulia: accesso, Alessandro già associato, sceglie Giulia, sua carta', async () => {
+    await G.page.goto(G.url);
+    await G.page.waitForSelector('#login-email');
+    await login(G, U.giu);
+    await G.page.waitForSelector('.pcard[data-person="giu"]', { timeout: 20000 });
+    await waitFor(async () => (await G.page.getAttribute('.pcard[data-person="ale"]', 'aria-disabled')) === 'true', 'Alessandro risulta già associato');
+    await G.page.click('.pcard[data-person="ale"]', { force: true }); // aria-disabled: il tocco spiega perché
+    await expectText(G.page, '#profile-err', /già associato all’altro account/);
+    await G.page.click('.pcard[data-person="giu"]');
+    await G.page.click('#dlg-alert .btn-primary');
+    await G.page.waitForSelector('#onb-add-card', { timeout: 20000 });
+    assert.equal(await G.page.evaluate(() => document.documentElement.dataset.theme), 'orchidea');
+    await expectContains(G.page, '#main', 'Alessandro ha già 2 carte');
+    await addCard(G.page, '#onb-add-card', { name: 'Carta Giulia', last4: '7305', init: '800' });
+    await G.page.waitForSelector('.onb-card');
+    await G.page.click('#onb-start');
+    await expectText(G.page, '#home-total', eur(80000));
+    await splashGone(G.page);
+    ids.giulia = (await cardsOf(G.page)).find(c => c.name === 'Carta Giulia').id;
+    await G.page.click('#nav-insight');
+    await G.page.waitForSelector('#ins-list');
+    await expectText(G.page, '#family-total', eur(235000));
+  });
+
+  await step('Alessandro: spesa di 32,50 € con il tastierino (Giulia la vede in tempo reale)', async () => {
+    await A.page.click('#btn-add-expense');
+    await A.page.waitForSelector('#dlg-entry[open]');
+    await expectText(A.page, '#entry-title', 'Nuova spesa');
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#entry-err', 'Scrivi un importo maggiore di zero.');
+    await keypad(A.page, ['3', '2']);
+    await expectText(A.page, '#entry-amount', '32,00 €');
+    await keypad(A.page, [',', '5', '0']);
+    await expectText(A.page, '#entry-amount', '32,50 €');
+    await keypad(A.page, ['9']);
+    await expectText(A.page, '#entry-err', 'Dopo la virgola bastano 2 cifre.');
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#entry-err', 'Scegli una categoria.');
+    await A.page.click('#entry-cats .cat[data-cat="alimentari"]');
+    await A.page.fill('#entry-note', 'Supermercato');
+    await A.page.locator('#entry-note').blur();
+    await expectText(A.page, '#entry-err', '');
+    await expectContains(A.page, '#chip-card', 'Carta Intesa');
+    await noOverflow(A.page, 'aggiungi spesa');
+    await a11y(A.page, 'aggiungi spesa');
+    await shot(A.page, 'aggiungi-spesa');
+    const t0 = Date.now();
+    await A.page.click('#entry-save');
+    await A.page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+    await expectText(A.page, '#toast span', 'Spesa salvata: -32,50 € su Carta Intesa');
+    await expectText(A.page, '#home-total', eur(155000 - 3250));
+    await expectContains(A.page, '#home-txs', 'Supermercato');
+    await expectContains(G.page, '#ins-list', 'Supermercato', true, 20000);
+    latency.push(['nuova spesa (A → G)', Date.now() - t0]);
+    await expectContains(G.page, '#ins-list', eur(-3250));
+    await expectText(G.page, '#family-total', eur(235000 - 3250));
+    const t = (await txs()).find(x => x.note === 'Supermercato');
+    assert.ok(t, 'spesa non trovata su Firestore');
+    assert.equal(t.amountCents, 3250);
+    assert.equal(t.type, 'expense');
+    assert.equal(t.cardId, ids.intesa);
+    assert.equal(t.categoryId, 'alimentari');
+    assert.equal(t.createdBy, U.ale.uid);
+    assert.equal(t.date, today);
+    ids.spesa = t.id;
+  });
+
+  await step('Alessandro modifica la spesa a 40,00 € (Giulia vede la modifica)', async () => {
+    await A.page.locator('#home-txs .txrow', { hasText: 'Supermercato' }).click();
+    await A.page.waitForSelector('#dlg-entry[open]');
+    await expectText(A.page, '#entry-title', 'Modifica spesa');
+    await expectText(A.page, '#entry-amount', '32,50 €');
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#toast span', 'Nessuna modifica da salvare');
+    await A.page.locator('#home-txs .txrow', { hasText: 'Supermercato' }).click();
+    await A.page.waitForSelector('#dlg-entry[open]');
+    await keypad(A.page, ['back', 'back', 'back', 'back', 'back', 'back', '4', '0']);
+    await expectText(A.page, '#entry-amount', '40,00 €');
+    const t0 = Date.now();
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#toast span', 'Modifiche salvate');
+    await expectContains(G.page, '#ins-list', eur(-4000), true, 20000);
+    latency.push(['modifica (A → G)', Date.now() - t0]);
+    await expectText(G.page, '#family-total', eur(235000 - 4000));
+    await expectText(A.page, '#home-total', eur(155000 - 4000));
+    assert.equal((await txs()).find(x => x.id === ids.spesa).amountCents, 4000);
+  });
+
+  await step('Giroconto da Carta Intesa (Alessandro) a Carta Giulia', async () => {
+    await A.page.click('#btn-transfer');
+    await A.page.waitForSelector('#dlg-entry[open]');
+    await expectText(A.page, '#entry-title', 'Nuovo giroconto');
+    await expectContains(A.page, '#chip-from', 'Carta Intesa');
+    await expectContains(A.page, '#chip-to', 'Carta Giulia (Giulia)');
+    await A.page.click('#chip-to');
+    await A.page.waitForSelector('#dlg-sheet2[open]');
+    assert.equal(await A.page.locator('#dlg-sheet2 .pick[data-card="' + ids.intesa + '"]').isDisabled(), true, 'la carta di partenza non deve essere selezionabile come arrivo');
+    await expectContains(A.page, '#dlg-sheet2', 'Carte di Giulia');
+    await A.page.click('#dlg-sheet2 .pick[data-card="' + ids.giulia + '"]');
+    await A.page.waitForSelector('#dlg-sheet2[open]', { state: 'detached' });
+    await keypad(A.page, ['1', '0', '0']);
+    await A.page.fill('#entry-note', 'Quota affitto');
+    await A.page.locator('#entry-note').blur();
+    await noOverflow(A.page, 'giroconto');
+    await shot(A.page, 'giroconto');
+    const t0 = Date.now();
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#toast span', 'Giroconto salvato: 100,00 € da Carta Intesa a Carta Giulia');
+    await expectText(A.page, '#home-total', eur(155000 - 4000 - 10000));
+    await expectContains(G.page, '#ins-list', 'Quota affitto', true, 20000);
+    latency.push(['giroconto (A → G)', Date.now() - t0]);
+    await expectText(G.page, '#family-total', eur(235000 - 4000));
+    await G.page.click('#nav-home');
+    await expectText(G.page, '#home-total', eur(80000 + 10000));
+    await expectContains(G.page, '#home-txs', 'Quota affitto');
+    await expectContains(G.page, '#home-txs', '+100,00 €');
+    await expectContains(G.page, '#home-txs', 'di Alessandro');
+    const t = (await txs()).find(x => x.type === 'transfer');
+    assert.equal(t.createdBy, U.ale.uid);
+    assert.equal(t.fromCardId, ids.intesa);
+    assert.equal(t.toCardId, ids.giulia);
+    assert.equal(t.amountCents, 10000);
+    ids.giroconto = t.id;
+  });
+
+  await step('Giulia apre movimenti e carte di Alessandro: sola lettura', async () => {
+    await G.page.locator('#home-txs .txrow', { hasText: 'Quota affitto' }).click();
+    await G.page.waitForSelector('#dlg-sheet[open] .dnote');
+    await expectContains(G.page, '#dlg-sheet', 'Registrato da Alessandro: solo Alessandro può modificare o eliminare questo giroconto.');
+    assert.equal(await G.page.locator('#dlg-entry[open]').count(), 0);
+    await G.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await G.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await G.page.click('#nav-insight');
+    await G.page.locator('#ins-list .txline', { hasText: 'Supermercato' }).click();
+    await G.page.waitForSelector('#dlg-sheet[open] .dnote');
+    await expectContains(G.page, '#dlg-sheet', 'Registrata da Alessandro');
+    await expectContains(G.page, '#dlg-sheet', '-40,00 €');
+    await a11y(G.page, 'dettaglio sola lettura');
+    await shot(G.page, 'dettaglio-sola-lettura');
+    await G.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await G.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await G.page.click('[data-fk="ins-card:' + ids.intesa + '"]');
+    await G.page.waitForSelector('#dlg-sheet[open] #detail-card-txs');
+    await expectContains(G.page, '#dlg-sheet', 'Carta di Alessandro');
+    assert.equal(await G.page.locator('#dlg-sheet #ce-save').count(), 0);
+    await G.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await G.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+  });
+
+  await step('Regole: le scritture vietate vengono respinte dal server (e annullate sul telefono)', async () => {
+    setPhase('scritture-vietate');
+    // Giulia prova a rinominare la carta di Alessandro, a modificare e a eliminare la sua spesa
+    await G.page.evaluate(id => {
+      const s = window.__bdcTest.state();
+      window.__bdcTest.actions.updateCard(s.cards.find(c => c.id === id), { name: 'Rinominata' });
+    }, ids.intesa);
+    await expectText(G.page, '#toast span', /^Modifica non consentita/);
+    await waitFor(async () => (await cardsOf(G.page)).find(c => c.id === ids.intesa).name === 'Carta Intesa', 'nome della carta ripristinato sul telefono di Giulia');
+    await G.page.evaluate(id => {
+      const t = window.__bdcTest.state().transactions.find(x => x.id === id);
+      window.__bdcTest.actions.updateTx(t, { type: t.type, amountCents: 1, cardId: t.cardId, categoryId: t.categoryId, date: t.date, note: t.note });
+      window.__bdcTest.actions.deleteTx(t);
+    }, ids.spesa);
+    await sleep(2500);
+    await expectContains(G.page, '#ins-list', 'Supermercato');
+    await expectContains(G.page, '#ins-list', eur(-4000));
+    assert.equal((await E.adminList('cards')).find(d => d.id === ids.intesa).data.name, 'Carta Intesa');
+    const t = (await txs()).find(x => x.id === ids.spesa);
+    assert.ok(t && t.amountCents === 4000, 'la spesa di Alessandro deve restare invariata');
+    setPhase('dopo-scritture-vietate');
+  });
+
+  await step('Insight: grafici accessibili, filtri, ricerca, export CSV', async () => {
+    await A.page.click('#nav-insight');
+    await A.page.waitForSelector('#chart-cat svg[role="img"]');
+    await expectText(A.page, '#spent-month', eur(4000));
+    const cat = norm(await A.page.getAttribute('#chart-cat svg', 'aria-label'));
+    assert.ok(cat.includes('Alimentari ' + eur(4000)), cat);
+    const months = norm(await A.page.getAttribute('#chart-months svg', 'aria-label'));
+    assert.ok(months.includes(eur(4000)) && !months.includes('non caricato'), months);
+    const split = norm(await A.page.getAttribute('#chart-split .split', 'aria-label'));
+    assert.ok(split.includes('Alessandro 100%'), split);
+    // persona
+    await A.page.click('#chips-person [data-person="giu"]');
+    await expectContains(A.page, '#ins-list', 'Quota affitto');
+    await expectContains(A.page, '#ins-list', 'Supermercato', false);
+    await A.page.click('#chips-person [data-person="all"]');
+    await expectContains(A.page, '#ins-list', 'Supermercato');
+    // ricerca
+    await A.page.fill('#ins-search', 'super');
+    await waitFor(async () => (await A.page.locator('#ins-list .txline').count()) === 1, 'un solo risultato per “super”');
+    await expectContains(A.page, '#ins-summary', '1 movimento');
+    await A.page.fill('#ins-search', '');
+    await A.page.locator('#ins-search').blur();
+    await waitFor(async () => (await A.page.locator('#ins-list .txline').count()) === 2, 'due movimenti senza ricerca');
+    // carta (foglio Filtri)
+    await A.page.click('#btn-filters');
+    await A.page.waitForSelector('#dlg-sheet[open] #f-card');
+    await A.page.selectOption('#f-card', ids.giulia);
+    await A.page.click('#f-apply');
+    await expectContains(A.page, '#ins-active', 'Carta: Carta Giulia');
+    await expectText(A.page, '#btn-filters .cnt', '1');
+    await waitFor(async () => (await A.page.locator('#ins-list .txline').count()) === 1, 'solo il giroconto con la carta di Giulia');
+    await A.page.click('#ins-active .pill');
+    await waitFor(async () => (await A.page.locator('#ins-list .txline').count()) === 2, 'filtro carta rimosso');
+    // categoria
+    await A.page.click('#btn-filters');
+    await A.page.waitForSelector('#dlg-sheet[open] #f-cat');
+    await A.page.selectOption('#f-cat', '__transfer');
+    await A.page.click('#f-apply');
+    await expectContains(A.page, '#ins-list', 'Supermercato', false);
+    await expectContains(A.page, '#ins-list', 'Quota affitto');
+    await A.page.click('#btn-filters');
+    await A.page.click('#f-clear');
+    await waitFor(async () => (await A.page.locator('#ins-list .txline').count()) === 2, 'filtri azzerati');
+    // periodo
+    await A.page.click('#chips-period [data-period="prev"]');
+    await expectContains(A.page, '#ins-list', 'Nessun movimento');
+    await A.page.click('#btn-reset-filters');
+    await expectContains(A.page, '#ins-list', 'Supermercato');
+    assert.equal(await A.page.getAttribute('#chips-period [data-period="all"]', 'aria-pressed'), 'true');
+    await A.page.click('#chips-period [data-period="month"]');
+    // CSV
+    await A.page.click('#btn-csv');
+    await A.page.waitForSelector('#dlg-sheet[open] #csv-text');
+    const csv = await A.page.inputValue('#csv-text');
+    const lines = csv.replace(/^\ufeff/, '').trim().split(/\r?\n/); // la textarea normalizza CRLF in LF
+    assert.equal(lines[0], 'Data;Tipo;Persona;Carta;Categoria;Nota;Importo;Da carta;A carta;Mese di budget;Registrata da');
+    const mese = cy27.name(curM.y, curM.m);
+    assert.ok(lines.some(l => l.includes(';Spesa;Alessandro;Carta Intesa;Alimentari;Supermercato;-40,00;;;' + mese + ';Alessandro')), csv);
+    assert.ok(lines.some(l => l.includes(';Giroconto;') && l.includes(';100,00;Carta Intesa;Carta Giulia;' + mese)), csv);
+    await a11y(A.page, 'esporta csv');
+    await A.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await A.page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(A.page, 'insight');
+    await a11y(A.page, 'insight');
+    await shot(A.page, 'insight');
+    await shot(A.page, 'insight-completo', { fullPage: true });
+  });
+
+  await step('Budget condiviso: avviso oltre l’80% su entrambi i telefoni', async () => {
+    await A.page.click('#btn-edit-budget');
+    await A.page.waitForSelector('#dlg-sheet[open] #bud-total');
+    await A.page.fill('#bud-total', '500');
+    await A.page.fill('#bud-alimentari', '45');
+    await a11y(A.page, 'budget');
+    await A.page.click('#bud-save');
+    await expectText(A.page, '#toast span', 'Budget salvato');
+    await expectContains(A.page, '#budget-box', 'Attenzione: Alimentari oltre l’80% del budget (88%)');
+    await expectContains(A.page, '#budget-box', 'Hai usato il 8% del budget');
+    await expectContains(G.page, '#budget-box', 'Attenzione: Alimentari oltre l’80% del budget (88%)', true, 20000);
+    const budget = await E.adminList('budget');
+    assert.deepEqual(budget.map(d => d.id).sort(), ['cat_alimentari', 'total']);
+  });
+
+  await step('Mese di budget: navigazione e giorno di inizio condiviso (anche per Giulia)', async () => {
+    const prev = cy27.shift(curM.y, curM.m, -1);
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await A.page.click('#mn-prev');
+    await expectText(A.page, '#mn-name', cy27.name(prev.y, prev.m));
+    await expectText(A.page, '#spent-month', eur(0));
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await expectText(A.page, '#spent-month', eur(4000));
+    const start = 10;
+    const cyN = createCycle(start);
+    const lN = cyN.label(today);
+    await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await A.page.click('#nav-settings');
+    await a11y(A.page, 'impostazioni');
+    await A.page.selectOption('#cycle-start', String(start));
+    await expectText(A.page, '#toast span', 'Il mese di budget ora parte il ' + start + ': vale anche per Giulia.');
+    await expectContains(A.page, '#cycle-hint', cyN.name(lN.y, lN.m));
+    await expectText(G.page, '#mn-name', cyN.name(lN.y, lN.m), 20000);
+    const doc = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.equal(doc.data.startDay, start);
+    await A.page.selectOption('#cycle-start', '27');
+    await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m), 20000);
+    await shot(A.page, 'impostazioni');
+  });
+
+  await step('Eliminazione con conferma (Annulla, poi Elimina): sparisce anche da Giulia', async () => {
+    await A.page.click('#nav-home');
+    await A.page.locator('#home-txs .txrow', { hasText: 'Supermercato' }).click();
+    await A.page.waitForSelector('#dlg-entry[open] #entry-delete');
+    await A.page.click('#entry-delete');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await expectText(A.page, '#alert-title', 'Eliminare questa spesa?');
+    await expectContains(A.page, '#dlg-alert', 'Il saldo verrà ricalcolato su tutti e due i telefoni');
+    await shot(A.page, 'conferma-eliminazione');
+    await A.page.click('#dlg-alert .alert-btns .btn:not(.btn-dangerfill)');
+    await A.page.waitForSelector('#dlg-alert[open]', { state: 'detached' });
+    assert.equal(await A.page.locator('#dlg-entry[open]').count(), 1, 'annullando resta aperta la modifica');
+    assert.ok((await txs()).some(x => x.id === ids.spesa));
+    await A.page.click('#entry-delete');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    const t0 = Date.now();
+    await A.page.click('#dlg-alert .btn-dangerfill');
+    await expectText(A.page, '#toast span', 'Spesa eliminata');
+    await expectContains(A.page, '#home-txs', 'Supermercato', false);
+    await expectContains(G.page, '#ins-list', 'Supermercato', false, 20000);
+    latency.push(['eliminazione (A → G)', Date.now() - t0]);
+    await expectText(A.page, '#home-total', eur(155000 - 10000));
+    await expectText(G.page, '#family-total', eur(235000));
+    assert.ok(!(await txs()).some(x => x.id === ids.spesa));
+  });
+
+  await step('Spesa ricorrente: “Da confermare” solo nella Home del titolare, conferma con importo corretto', async () => {
+    await A.page.click('#nav-settings');
+    await A.page.click('#btn-new-rec');
+    await A.page.waitForSelector('#dlg-sheet[open] #re-desc');
+    await A.page.fill('#re-desc', 'Abbonamento palestra');
+    await A.page.selectOption('#re-card', ids.intesa);
+    await A.page.selectOption('#re-cat', 'svago');
+    await A.page.fill('#re-amt', '29,90');
+    await A.page.selectOption('#re-day', '1');
+    await a11y(A.page, 'ricorrente');
+    await A.page.click('#re-save');
+    await expectText(A.page, '#toast span', 'Spesa ricorrente creata');
+    await A.page.click('#nav-home');
+    const due = A.page.locator('.due', { hasText: 'Abbonamento palestra' });
+    await due.waitFor({ timeout: 15000 });
+    await G.page.click('#nav-home');
+    await sleep(1500);
+    assert.equal(await G.page.locator('.due').count(), 0, 'la ricorrente sulla carta di Alessandro non va proposta a Giulia');
+    await A.page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(A.page, 'home con ricorrente');
+    await a11y(A.page, 'home');
+    await shot(A.page, 'home-alessandro-da-confermare', { fullPage: true });
+    await due.locator('input').fill('31,50');
+    await due.locator('[data-fk^="due-ok:"]').click();
+    await expectText(A.page, '#toast span', 'Abbonamento palestra registrata: -31,50 €');
+    await waitFor(async () => (await A.page.locator('.due').count()) === 0, 'ricorrente confermata');
+    await expectContains(A.page, '#home-txs', 'Abbonamento palestra');
+    await expectText(A.page, '#home-total', eur(145000 - 3150));
+    const rec = (await E.adminList('recurring'))[0].data;
+    assert.equal(rec.amountCents, 3150);
+    assert.ok(Object.values(rec.handled).some(h => h.s === 'confirmed'), JSON.stringify(rec.handled));
+  });
+
+  await step('Movimento con data vecchia (prima della finestra in diretta): saldi giusti su entrambi', async () => {
+    const ws = Calc.windowStart(today);
+    const oldDate = Dates.addDays(ws, -20);
+    await G.page.click('#nav-insight');
+    await expectText(G.page, '#family-total', eur(235000 - 3150));
+    await A.page.click('#btn-add-expense');
+    await A.page.waitForSelector('#dlg-entry[open]');
+    await keypad(A.page, ['5', '0']);
+    await A.page.click('#entry-cats .cat[data-cat="casa"]');
+    await A.page.fill('#entry-note', 'Spesa di primavera');
+    await A.page.fill('#entry-date', oldDate);
+    await expectText(A.page, '#entry-date-text', Dates.rel(oldDate, today));
+    const t0 = Date.now();
+    await A.page.click('#entry-save');
+    await expectText(A.page, '#toast span', 'Spesa salvata: -50,00 € su Carta Intesa');
+    await expectText(A.page, '#home-total', eur(145000 - 3150 - 5000), 20000);
+    await expectText(G.page, '#family-total', eur(235000 - 3150 - 5000), 20000);
+    latency.push(['movimento vecchio (saldi su G)', Date.now() - t0]);
+    const ledger = (await E.adminList('settings')).find(d => d.id === 'ledger');
+    assert.ok(ledger && ledger.data.version >= 1, 'settings/ledger non aggiornato');
+    // lo storico più vecchio si vede su richiesta (periodo “Tutto”)
+    await G.page.click('#chips-period [data-period="all"]');
+    const more = G.page.locator('#btn-history');
+    if (await more.count()) await more.click({ timeout: 3000 }).catch(() => {});
+    await expectContains(G.page, '#ins-list', 'Spesa di primavera', true, 20000);
+    await G.page.click('#chips-period [data-period="month"]');
+  });
+
+  await step('Offline (Giulia): indicatore, spesa in coda, invio automatico alla riconnessione', async () => {
+    await A.page.click('#nav-insight');
+    await G.page.click('#nav-home');
+    await expectText(G.page, '[data-sync]', 'Sincronizzato');
+    setPhase('offline');
+    await G.context.setOffline(true);
+    await expectText(G.page, '[data-sync]', 'Offline: le modifiche si invieranno alla riconnessione');
+    await G.page.click('#btn-add-expense');
+    await G.page.waitForSelector('#dlg-entry[open]');
+    await keypad(G.page, ['1', '2']);
+    await G.page.click('#entry-cats .cat[data-cat="ristoranti"]');
+    await G.page.fill('#entry-note', 'Pizza');
+    await G.page.locator('#entry-note').blur();
+    await G.page.click('#entry-save');
+    await expectText(G.page, '#toast span', 'Spesa salvata: -12,00 € su Carta Giulia');
+    await expectText(G.page, '#home-total', eur(90000 - 1200));
+    await expectText(G.page, '[data-sync]', 'Offline: le modifiche si invieranno alla riconnessione (1 in attesa)');
+    await noOverflow(G.page, 'offline');
+    await shot(G.page, 'offline-giulia');
+    await sleep(1500);
+    await expectContains(A.page, '#ins-list', 'Pizza', false);
+    const t0 = Date.now();
+    await G.context.setOffline(false);
+    await expectContains(A.page, '#ins-list', 'Pizza', true, 30000);
+    latency.push(['riconnessione (G → A)', Date.now() - t0]);
+    await expectText(G.page, '[data-sync]', 'Sincronizzato', 30000);
+    await expectText(A.page, '#family-total', eur(235000 - 3150 - 5000 - 1200));
+    setPhase('dopo-offline');
+  });
+
+  await step('PWA offline (Alessandro): l’app si riapre senza rete con i dati salvati sul telefono', async () => {
+    await A.page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });
+    setPhase('offline');
+    await A.context.setOffline(true);
+    await A.page.reload();
+    await A.page.waitForSelector('#nav-home', { timeout: 30000 });
+    await A.page.click('#nav-home');
+    await expectText(A.page, '#home-total', eur(145000 - 3150 - 5000), 20000);
+    await expectContains(A.page, '[data-sync]', 'Offline');
+    await shot(A.page, 'offline-alessandro');
+    await A.context.setOffline(false);
+    await expectText(A.page, '[data-sync]', 'Sincronizzato', 30000);
+    setPhase('dopo-offline');
+  });
+
+  await step('Account non autorizzato (non previsto dalle regole)', async () => {
+    setPhase('estraneo');
+    const X = await newPhone('Estraneo');
+    await X.page.goto(X.url);
+    await X.page.waitForSelector('#login-email');
+    await login(X, U.intruder);
+    await expectText(X.page, '#main h1', 'Account non autorizzato', 20000);
+    await splashGone(X.page);
+    await shot(X.page, 'non-autorizzato');
+    await X.page.click('#denied-logout');
+    await X.page.waitForSelector('#login-email', { timeout: 20000 });
+    await X.context.close();
+    setPhase('dopo-estraneo');
+    const settings = await E.adminList('settings');
+    assert.ok(!settings.some(d => d.id === 'profile-' + U.intruder.uid));
+  });
+
+  await step('Esci (Impostazioni) e nuovo accesso: subito la Home, senza “Chi sei?”', async () => {
+    await A.page.click('#nav-settings');
+    await A.page.click('#btn-logout');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await expectText(A.page, '#alert-title', 'Uscire dall’account?');
+    await A.page.click('#dlg-alert .btn-primary');
+    await A.page.waitForSelector('#login-email', { timeout: 30000 });
+    assert.equal(await A.page.evaluate(() => localStorage.getItem('bdc.presums.v1')), null, 'cache dei saldi non cancellata');
+    await login(A, U.ale);
+    await A.page.waitForSelector('#home-total', { timeout: 30000 });
+    assert.equal(await A.page.locator('.pcard').count(), 0);
+    await expectText(A.page, '#home-total', eur(145000 - 3150 - 5000), 20000);
+    await splashGone(A.page);
+    await A.page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(A.page, 'home');
+    await shot(A.page, 'home-alessandro');
+    await G.page.click('#nav-home');
+    await shot(G.page, 'home-giulia');
+  });
+
+  await step('Contrasto (AA) dei colori di testo nei 4 temi', async () => {
+    const res = await A.page.evaluate(() => {
+      const root = document.documentElement;
+      const keep = { theme: root.dataset.theme, mode: root.dataset.mode };
+      const hex = v => { const m = /^#([0-9a-f]{6})$/i.exec(v.trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255) : null; };
+      const lum = c => { const f = x => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); const [r, g, b] = c.map(f); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const pairs = [['--text', '--bg-solid'], ['--muted', '--bg-solid'], ['--text', '--sheet'], ['--muted', '--sheet'], ['--accent-ink', '--bg-solid'],
+        ['--accent-text', '--accent'], ['--toast-text', '--toast-bg'], ['--danger', '--bg-solid'], ['--warn', '--bg-solid'], ['--on-p', '--p-ale'], ['--on-p', '--p-giu']];
+      const out = [];
+      for (const theme of ['aurora', 'orchidea']) {
+        for (const mode of ['dark', 'light']) {
+          root.dataset.theme = theme; root.dataset.mode = mode;
+          const cs = getComputedStyle(root);
+          for (const [fg, bg] of pairs) {
+            const a = hex(cs.getPropertyValue(fg)), b = hex(cs.getPropertyValue(bg));
+            if (!a || !b) { out.push({ theme, mode, fg, bg, ratio: null }); continue; }
+            out.push({ theme, mode, fg, bg, ratio: Math.round(ratio(a, b) * 100) / 100 });
+          }
+        }
+      }
+      root.dataset.theme = keep.theme; root.dataset.mode = keep.mode;
+      return out;
+    });
+    const low = res.filter(r => r.ratio !== null && r.ratio < 4.5);
+    assert.deepEqual(low, [], 'contrasto insufficiente');
+  });
+
+  await step('PWA: percorsi relativi, manifest, icone, service worker con scope /Progettini-personali/budget/', async () => {
+    const base = srv.appUrl;
+    const html = await (await fetch(base)).text();
+    const refs = Array.from(html.matchAll(/\b(?:href|src)="([^"]+)"/g), m => m[1]);
+    assert.ok(refs.length > 10);
+    for (const r of refs) {
+      assert.ok(!r.startsWith('/') && !/^[a-z]+:/i.test(r), 'percorso non relativo in index.html: ' + r);
+      const res = await fetch(new URL(r, base));
+      assert.ok(res.ok, r + ' -> ' + res.status);
+      if (r.endsWith('.png')) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        assert.equal(buf.subarray(1, 4).toString(), 'PNG', r + ' non è un PNG');
+      }
+    }
+    const manUrl = new URL('manifest.webmanifest', base);
+    const man = await (await fetch(manUrl)).json();
+    assert.equal(man.name, 'Budget di Casa');
+    assert.equal(man.display, 'standalone');
+    assert.equal(man.start_url, './');
+    assert.equal(man.scope, './');
+    assert.equal(man.lang, 'it');
+    assert.ok(man.icons.some(i => i.purpose === 'maskable') && man.icons.some(i => i.sizes === '512x512'));
+    for (const ic of man.icons) {
+      const res = await fetch(new URL(ic.src, manUrl));
+      assert.ok(res.ok, ic.src);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+      assert.equal(w + 'x' + h, ic.sizes, 'dimensioni di ' + ic.src);
+    }
+    const sw = await A.page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      return { scope: reg.scope, controlled: !!navigator.serviceWorker.controller, caches: await caches.keys() };
+    });
+    assert.ok(sw.scope.endsWith('/Progettini-personali/budget/'), sw.scope);
+    assert.ok(sw.controlled, 'pagina non controllata dal service worker');
+    assert.equal(sw.caches.length, 1);
+    assert.match(sw.caches[0], /^bdc-shell-/);
+    const cdp = await A.context.newCDPSession(A.page);
+    const am = await cdp.send('Page.getAppManifest');
+    assert.deepEqual(am.errors, [], 'errori nel manifest');
+    const inst = await cdp.send('Page.getInstallabilityErrors').catch(() => ({ installabilityErrors: [] }));
+    // i contesti di Playwright sono "in incognito": l'unico errore accettabile è quello
+    const instErr = inst.installabilityErrors.filter(e => e.errorId !== 'in-incognito');
+    assert.deepEqual(instErr, [], 'app non installabile: ' + JSON.stringify(instErr));
+  });
+
+  await step('Service worker: una nuova versione sostituisce la cache e propone “Aggiorna”', async () => {
+    tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'bdc-sw-'));
+    await fs.cp(docs, tmpRoot, { recursive: true });
+    srv2 = await startServer({ port: 0, root: tmpRoot });
+    const P = await newPhone('Aggiornamento', srv2);
+    await P.page.goto(P.url);
+    await P.page.waitForSelector('#login-email');
+    await P.page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });
+    assert.equal(await P.page.locator('#updbar').count(), 0, 'nessun avviso alla prima installazione');
+    await P.page.reload(); // riapertura dell'app: pagina già controllata dal service worker
+    await P.page.waitForSelector('#login-email');
+    assert.ok(await P.page.evaluate(() => !!navigator.serviceWorker.controller));
+    const before = await P.page.evaluate(() => caches.keys());
+    assert.equal(before.length, 1);
+    const swPath = path.join(tmpRoot, 'budget', 'sw.js');
+    const src = await fs.readFile(swPath, 'utf8');
+    const m = /const VERSION = "([^"]+)";/.exec(src);
+    assert.ok(m, 'versione non trovata in sw.js');
+    await fs.writeFile(swPath, src.replace(m[0], 'const VERSION = "' + m[1] + '-nuova";'));
+    await P.page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()));
+    await P.page.waitForSelector('#updbar', { timeout: 20000 });
+    await expectContains(P.page, '#updbar', 'È disponibile una nuova versione dell’app.');
+    await waitFor(async () => {
+      const k = await P.page.evaluate(() => caches.keys());
+      return k.length === 1 && k[0] === 'bdc-shell-' + m[1] + '-nuova';
+    }, 'cache della versione precedente rimossa');
+    await shot(P.page, 'aggiornamento');
+    await P.page.click('#upd-reload');
+    await P.page.waitForSelector('#login-email');
+    await P.context.close();
+  });
+
+  await step('Console senza errori e nessuna richiesta fuori da 127.0.0.1', async () => {
+    assert.deepEqual(problems, [], 'messaggi in console');
+    assert.deepEqual(Array.from(external), [], 'richieste esterne arrivate alla rete');
+    const notCsp = Array.from(outside.values()).filter(o => !/^csp$|BLOCKED_BY_CSP|blocked:csp/i.test(String(o.failure)));
+    assert.deepEqual(notCsp, [], 'richieste esterne non bloccate dalla CSP');
+    if (outside.size) console.log('    (richieste verso altri host bloccate dalla CSP: ' + outside.size + ', ' + Array.from(new Set(Array.from(outside.values(), o => new URL(o.url).host))).join(', ') + ')');
+  });
+} catch (e) {
+  failed = true;
+  console.log('  ✗ errore imprevisto: ' + ((e && e.stack) || e));
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  if (srv) await srv.close().catch(() => {});
+  if (srv2) await srv2.close().catch(() => {});
+  if (tmpRoot) await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+}
+
+if (latency.length) console.log('\nTempo reale (dal salvataggio alla comparsa sull’altro telefono):\n' + latency.map(([k, v]) => '  · ' + k + ': ' + v + ' ms').join('\n'));
+if (tolerated.length) console.log('\nMessaggi attesi in console (fasi offline / scritture vietate / account estraneo): ' + tolerated.length);
+if (problems.length) console.log('\nMessaggi NON attesi in console:\n' + problems.map(p => '  · ' + p).join('\n'));
+console.log('\n' + (failed ? 'E2E FALLITO' : 'E2E OK') + ': ' + results.length + ' passi superati. Screenshot: ' + SHOTS);
+process.exit(failed ? 1 : 0);

@@ -7,7 +7,7 @@ export const Money = {
   /** "32,50" -> 3250 · "32" -> 3200 · "0,5" -> 50 · "1.234,56" -> 123456 · "29.90" -> 2990. null se non valido. */
   parse(input) {
     if (input === null || input === undefined) return null;
-    let s = String(input).replace(/[\s  €]/g, '');
+    let s = String(input).replace(/[\s\u00a0\u202f€]/g, '');
     if (!s) return null;
     let neg = false;
     if (s[0] === '-' || s[0] === MINUS) { neg = true; s = s.slice(1); }
