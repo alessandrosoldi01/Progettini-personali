@@ -297,9 +297,9 @@ dialog.alert[open] .alert-in{animation:pop .22s var(--ease)}
 .cardchip .mini{width:26px;height:18px;border-radius:5px}
 .cardchip .cc-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cc-row{display:flex;justify-content:center;margin-top:6px}
-.xfer{display:grid;grid-template-columns:44px 1fr;gap:8px 8px;align-items:center;margin-top:12px}
+.xfer{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px 8px;align-items:center;margin-top:12px}
 .xfer .xl{font-size:14px;color:var(--muted);font-weight:600}
-.xfer .cardchip{width:100%;justify-content:space-between}
+.xfer .cardchip{width:100%;min-width:0;justify-content:space-between}
 .cats{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,44px);grid-auto-columns:max-content;gap:8px;overflow-x:auto;margin:14px -20px 0;padding:0 20px;scrollbar-width:none;scroll-padding:0 20px;scroll-snap-type:x proximity}
 .cats.one{grid-template-rows:44px}
 .cats::-webkit-scrollbar{display:none}
@@ -322,6 +322,10 @@ dialog.alert[open] .alert-in{animation:pop .22s var(--ease)}
 .entry-err{min-height:20px;margin-top:8px;font-size:14px;color:var(--danger);text-align:center;font-weight:600}
 .entry-foot{position:sticky;bottom:0;z-index:2;margin-top:auto;padding:10px 0 calc(var(--sab) + 18px);background:linear-gradient(to top,var(--bg-solid) 72%,transparent)}
 .xfer .cc-t{flex:1;text-align:left}
+.xfer .cardchip{padding-top:5px;padding-bottom:5px}
+.cc-2{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.cc-2 .cc-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-2 .cc-b{font-size:12px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 /* ---------- Forms ---------- */
 .field{display:flex;flex-direction:column;gap:6px;margin-top:14px}
 .flabel{font-size:13px;font-weight:600;color:var(--muted)}
@@ -391,6 +395,8 @@ textarea.csv{width:100%;height:220px;border-radius:14px;border:1px solid var(--r
    ===================================================================== */
 /* ---------- Utilità (al posto degli stili inline: la CSP non li consente) ---------- */
 .txt,.txs,.gt,.gs,.pt,.ps{display:block}
+/* sottotitolo dei movimenti: va a capo (max 2 righe) invece di tagliare "di Alessandro" e simili */
+.txs{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}
 .due-t{margin:0}
 .box-foot{display:flex;justify-content:flex-end;margin:6px -6px -10px}
 .p-ale{background:var(--p-ale)}.p-giu{background:var(--p-giu)}

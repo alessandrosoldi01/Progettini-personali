@@ -381,7 +381,7 @@ export const Insight = {
         nodes.push(h('button', { class: 'txline', type: 'button', 'data-fk': 'itx:' + t.id, 'data-tx': t.id, onclick: e => Entry.open({ tx: t, trigger: e.currentTarget }) },
           h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'aria-hidden': 'true' }, icon(v.icon, 18)),
           h('span', { class: 'txmain' }, h('span', { class: 'txt' }, v.title, v.catName && v.catName !== v.title ? h('span', { class: 'sr-only' }, ', ' + v.catName) : null),
-            h('span', { class: 'txs' }, v.sub + (ro && t.type === 'transfer' ? ' · di ' + Calc.personName(Calc.txAuthor(s, t)) : ''))),
+            h('span', { class: 'txs' }, v.sub + (ro && t.type === 'transfer' ? ' · di' + NBSP + Calc.personName(Calc.txAuthor(s, t)) : ''))),
           h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount)));
       }
     }

@@ -107,8 +107,16 @@ async function splashGone(page) {
   await sleep(450);
 }
 async function shot(page, name, opts) {
-  await sleep(450); // animazioni di entrata
-  await page.screenshot(Object.assign({ path: path.join(SHOTS, name + '.png') }, opts || {}));
+  const o = Object.assign({}, opts || {});
+  const quiet = o.quiet; delete o.quiet;
+  const full = !!o.fullPage;
+  // "quiet": prima aspetta che il toast sparisca
+  if (quiet) await page.waitForFunction(() => !document.querySelector('#toast.show'), null, { timeout: 8000 }).catch(() => {});
+  // pagina intera: dall'inizio e senza la barra fissa in basso (altrimenti finisce a metà immagine)
+  if (full) await page.evaluate(() => { window.scrollTo(0, 0); const n = document.getElementById('nav'); if (n) n.style.setProperty('visibility', 'hidden'); });
+  await sleep(900); // animazioni di entrata e conteggio degli importi (800 ms)
+  await page.screenshot(Object.assign({ path: path.join(SHOTS, name + '.png') }, o));
+  if (full) await page.evaluate(() => { const n = document.getElementById('nav'); if (n) n.style.removeProperty('visibility'); });
 }
 async function noOverflow(page, label) {
   const r = await page.evaluate(() => {
@@ -271,7 +279,7 @@ try {
     await A.page.waitForSelector('.onb-card');
     await addCard(A.page, '#onb-add-card', { name: 'Revolut', init: '300', style: 'notte' });
     await waitFor(async () => (await A.page.locator('.onb-card').count()) === 2, 'due carte nella configurazione');
-    await shot(A.page, 'configurazione', { fullPage: true });
+    await shot(A.page, 'configurazione', { fullPage: true, quiet: true });
     await A.page.click('#onb-start');
     await A.page.waitForSelector('#home-total');
     await expectText(A.page, '#home-total', eur(155000));
@@ -564,7 +572,7 @@ try {
     assert.equal(doc.data.startDay, start);
     await A.page.selectOption('#cycle-start', '27');
     await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m), 20000);
-    await shot(A.page, 'impostazioni');
+    await shot(A.page, 'impostazioni', { quiet: true });
   });
 
   await step('Eliminazione con conferma (Annulla, poi Elimina): sparisce anche da Giulia', async () => {
@@ -614,7 +622,7 @@ try {
     await A.page.evaluate(() => window.scrollTo(0, 0));
     await noOverflow(A.page, 'home con ricorrente');
     await a11y(A.page, 'home');
-    await shot(A.page, 'home-alessandro-da-confermare', { fullPage: true });
+    await shot(A.page, 'home-alessandro-da-confermare', { fullPage: true, quiet: true });
     await due.locator('input').fill('31,50');
     await due.locator('[data-fk^="due-ok:"]').click();
     await expectText(A.page, '#toast span', 'Abbonamento palestra registrata: -31,50 €');
@@ -731,9 +739,32 @@ try {
     await splashGone(A.page);
     await A.page.evaluate(() => window.scrollTo(0, 0));
     await noOverflow(A.page, 'home');
-    await shot(A.page, 'home-alessandro');
+    await shot(A.page, 'home-alessandro', { quiet: true });
     await G.page.click('#nav-home');
-    await shot(G.page, 'home-giulia');
+    await shot(G.page, 'home-giulia', { quiet: true });
+  });
+
+  await step('Tema chiaro (preferenza del singolo telefono)', async () => {
+    const modeOf = p => p.page.evaluate(() => document.documentElement.dataset.mode);
+    for (const p of [A, G]) {
+      await p.page.click('#nav-settings');
+      await p.page.click('[data-modebtn="light"]');
+      assert.equal(await modeOf(p), 'light');
+      assert.equal(await p.page.getAttribute('[data-modebtn="light"]', 'aria-pressed'), 'true');
+      // l'altro telefono non cambia: è una preferenza locale, non condivisa
+      if (p === A) { await sleep(1500); assert.equal(await modeOf(G), 'dark', 'il tema di Giulia non deve cambiare'); }
+    }
+    await A.page.click('#nav-home');
+    await noOverflow(A.page, 'home chiara');
+    await shot(A.page, 'home-alessandro-chiaro', { quiet: true });
+    await G.page.click('#nav-insight');
+    await shot(G.page, 'insight-giulia-chiaro', { fullPage: true, quiet: true });
+    // torna allo scuro su entrambi per i passi successivi
+    for (const p of [A, G]) {
+      await p.page.click('#nav-settings');
+      await p.page.click('[data-modebtn="dark"]');
+      assert.equal(await p.page.evaluate(() => document.documentElement.dataset.mode), 'dark');
+    }
   });
 
   await step('Contrasto (AA) dei colori di testo nei 4 temi', async () => {

@@ -7,7 +7,7 @@ import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
-import { MAX_CENTS } from '../core/constants.js';
+import { MAX_CENTS, NBSP } from '../core/constants.js';
 import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
@@ -120,7 +120,7 @@ export const Home = {
       return h('button', { class: 'txrow', type: 'button', 'data-fk': 'tx:' + t.id, 'data-tx': t.id, onclick: e => Entry.open({ tx: t, trigger: e.currentTarget }) },
         h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'aria-hidden': 'true' }, icon(v.icon, 20)),
         h('span', { class: 'txmain' }, h('span', { class: 'txt' }, v.title),
-          h('span', { class: 'txs' }, v.sub + (ro ? ' · di ' + Calc.personName(Calc.txAuthor(s, t)) : ''))),
+          h('span', { class: 'txs' }, v.sub + (ro ? ' · di' + NBSP + Calc.personName(Calc.txAuthor(s, t)) : ''))),
         h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount));
     }));
   },

@@ -107,12 +107,17 @@ export const Entry = {
     const s = App.state, c = Calc.card(s, id);
     const bal = c ? Calc.cardBalance(c, s.transactions, s.preSums) : 0;
     const who = c && c.ownerUid !== App.uid ? ' (' + Calc.personName(c.ownerId) + ')' : '';
-    const txt = c ? c.name + who + ' · ' + Money.format(bal) : 'Scegli la carta';
+    const name = c ? c.name + who : 'Scegli la carta';
+    const txt = c ? name + ' · ' + Money.format(bal) : name;
+    // giroconto: nome e saldo su due righe, così il saldo non viene mai tagliato
+    const label = c && which !== 'card'
+      ? h('span', { class: 'cc-t cc-2' }, h('span', { class: 'cc-n' }, name), h('span', { class: 'cc-b' }, 'Saldo ' + Money.format(bal)))
+      : h('span', { class: 'cc-t' }, txt);
     return h('button', { class: 'cardchip', type: 'button', id: 'chip-' + which, 'aria-haspopup': 'dialog',
       'aria-label': (which === 'from' ? 'Da: ' : which === 'to' ? 'A: ' : 'Carta: ') + txt + '. Cambia carta',
       onclick: e => Entry.chooseCard(which, e.currentTarget) },
     c ? h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }) : null,
-    h('span', { class: 'cc-t' }, txt), icon('chev', 16, 2));
+    label, icon('chev', 16, 2));
   },
   chooseCard(which, trigger) {
     const st = Entry.st;
