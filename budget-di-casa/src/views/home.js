@@ -1,0 +1,167 @@
+/* Home personale: le proprie carte (wallet), azioni rapide, ricorrenti da confermare, ultimi movimenti. */
+import { ctx } from '../ctx.js';
+import { $, h } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { Anim, Toast, TxView } from '../ui/ui.js';
+import { SyncBar } from '../ui/syncbar.js';
+import { Money } from '../core/money.js';
+import { Dates } from '../core/dates.js';
+import { Calc } from '../core/calc.js';
+import { MAX_CENTS } from '../core/constants.js';
+import { App, balanceNote } from '../app.js';
+import { Entry } from './entry.js';
+import { Editors } from './editors.js';
+
+export const Home = {
+  render() {
+    const s = App.state, me = s.me, person = Calc.person(me), today = App.today(), cy = App.cy();
+    const cards = Calc.myCards(s);
+    if (!cards.some(c => c.id === App.sel)) App.sel = cards.length ? cards[0].id : null;
+    const view = h('div', { class: 'view view-home' });
+    view.append(h('header', { class: 'hdr' },
+      h('div', null, h('div', { class: 'hello' }, 'Ciao, ' + person.name), h('h1', { class: 'h1', tabindex: '-1' }, 'Le tue carte')),
+      h('button', { class: 'avatar', type: 'button', id: 'home-avatar', 'aria-label': 'Profilo di ' + person.name + ': apri le impostazioni', onclick: () => App.setTab('settings') }, person.initial)));
+    view.append(SyncBar.el());
+    const tot = h('strong', { class: 'num', id: 'home-total' });
+    Anim.money(tot, 'ptotal:' + me, Calc.personTotal(s, me), { fromZero: App.animateCards });
+    view.append(h('p', { class: 'ptotal' }, h('span', null, 'Totale personale'), tot,
+      h('span', null, '· ' + cards.length + (cards.length === 1 ? ' carta' : ' carte'))));
+    const note = balanceNote(s); if (note) view.append(note);
+    // wallet
+    const wallet = h('div', { class: 'wallet', id: 'wallet', role: 'region', 'aria-roledescription': 'carosello', 'aria-label': 'Le tue carte: scorri per cambiare carta' });
+    cards.forEach((c, i) => wallet.append(Home.slide(c, i, cards.length)));
+    wallet.append(h('div', { class: 'slide', role: 'group', 'aria-label': 'Nuova carta' },
+      h('button', { class: 'wadd', type: 'button', id: 'home-add-card', 'data-fk': 'add-card', onclick: e => Editors.card(null, e.currentTarget) },
+        h('span', { class: 'ic', 'aria-hidden': 'true' }, icon('plus', 26, 2.2)), 'Aggiungi carta')));
+    const pager = h('div', { class: 'pager', id: 'pager' });
+    for (let i = 0; i <= cards.length; i++) {
+      pager.append(h('button', { class: 'pdot', type: 'button', 'data-fk': 'pdot:' + i, 'aria-label': i < cards.length ? 'Mostra ' + cards[i].name : 'Mostra Aggiungi carta', onclick: () => Home.goTo(i) }, h('span')));
+    }
+    view.append(h('div', { class: App.animateCards ? 'anim-in' : '' }, wallet, pager));
+    // azioni
+    const sel = () => App.sel;
+    view.append(h('div', { class: 'actions' },
+      h('button', { class: 'btn btn-lg btn-primary f15', type: 'button', id: 'btn-add-expense', 'data-fk': 'add-expense', onclick: e => Entry.open({ mode: 'expense', cardId: sel(), trigger: e.currentTarget }) }, icon('plus', 18, 2.4), 'Aggiungi spesa'),
+      h('button', { class: 'btn btn-lg f1', type: 'button', id: 'btn-add-income', 'data-fk': 'add-income', onclick: e => Entry.open({ mode: 'income', cardId: sel(), trigger: e.currentTarget }) }, 'Ricarica')));
+    view.append(h('div', { class: 'pills' },
+      h('button', { class: 'pill', type: 'button', id: 'btn-transfer', 'data-fk': 'transfer', onclick: e => Entry.open({ mode: 'transfer', fromId: sel(), trigger: e.currentTarget }) }, icon('swap', 18), 'Giroconto'),
+      h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', 18), 'Gestisci carte')));
+    // ricorrenti da confermare (solo quelle sulle proprie carte)
+    for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
+    // movimenti della carta selezionata
+    view.append(h('div', { class: 'sec' },
+      h('h2', { id: 'home-txs-title', tabindex: '-1' }, 'Ultimi movimenti', h('span', { class: 'h2s', id: 'home-txs-sub' })),
+      h('button', { class: 'linkbtn sm', type: 'button', id: 'home-see-all', onclick: () => Home.seeAll() }, 'Vedi tutti')));
+    view.append(h('div', { class: 'list', id: 'home-txs' }));
+    return view;
+  },
+  slide(c, i, n) {
+    const s = App.state;
+    const bal = Calc.cardBalance(c, s.transactions, s.preSums);
+    const balEl = h('div', { class: 'wcard-bal' });
+    Anim.money(balEl, 'bal:' + c.id, bal, { fromZero: App.animateCards });
+    if (Money.format(bal).length > 11) balEl.classList.add('sm');
+    return h('div', { class: 'slide', 'data-card': c.id, role: 'group', 'aria-roledescription': 'carta', 'aria-label': c.name + ', ' + (i + 1) + ' di ' + n },
+      h('div', { class: 'wback cb-' + c.style, 'aria-hidden': 'true' }),
+      h('div', { class: 'wcard cs-' + c.style },
+        h('div', { class: 'wcard-top' }, h('span', { class: 'wcard-name' }, c.name),
+          c.last4 ? h('span', { class: 'wcard-l4' }, h('span', { 'aria-hidden': 'true' }, '•••• '), h('span', { class: 'sr-only' }, 'termina con '), c.last4) : null),
+        h('div', null, h('div', { class: 'wcard-lbl' }, 'Saldo disponibile'), balEl),
+        h('button', { class: 'wcard-edit', type: 'button', 'aria-label': 'Modifica carta ' + c.name, 'data-fk': 'edit-card:' + c.id, onclick: e => Editors.card(c, e.currentTarget) }, icon('pencil', 18, 2))));
+  },
+  step(wallet) {
+    const a = wallet.children[0], b = wallet.children[1];
+    return a && b ? b.offsetLeft - a.offsetLeft : wallet.clientWidth || 1;
+  },
+  mounted() {
+    const wallet = $('#wallet'); if (!wallet) return;
+    const cards = Calc.myCards(App.state);
+    const idx = Math.max(0, cards.findIndex(c => c.id === App.sel));
+    wallet.scrollLeft = idx * Home.step(wallet);
+    let timer = null;
+    wallet.addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(() => Home.syncFromScroll(), 90); }, { passive: true });
+    Home.updatePager(idx);
+    Home.renderTxs();
+  },
+  syncFromScroll() {
+    const wallet = $('#wallet'); if (!wallet) return;
+    const cards = Calc.myCards(App.state);
+    const i = Math.max(0, Math.min(cards.length, Math.round(wallet.scrollLeft / Home.step(wallet))));
+    Home.updatePager(i);
+    if (i < cards.length && cards[i].id !== App.sel) { App.sel = cards[i].id; Home.renderTxs(); }
+  },
+  goTo(i) {
+    const wallet = $('#wallet'); if (!wallet) return;
+    wallet.scrollTo({ left: i * Home.step(wallet), behavior: Anim.reduced() ? 'auto' : 'smooth' });
+    setTimeout(Home.syncFromScroll, Anim.reduced() ? 0 : 420);
+  },
+  updatePager(i) {
+    const p = $('#pager'); if (!p) return;
+    Array.from(p.children).forEach((d, k) => d.setAttribute('aria-current', k === i ? 'true' : 'false'));
+  },
+  renderTxs() {
+    const box = $('#home-txs'); if (!box) return;
+    const s = App.state, today = App.today(), cid = App.sel;
+    const card = Calc.card(s, cid);
+    $('#home-txs-sub').textContent = card ? card.name + (card.last4 ? ' · •••• ' + card.last4 : '') : '';
+    $('#home-see-all').hidden = !card;
+    if (!card) {
+      box.replaceChildren(h('div', { class: 'empty' }, h('strong', null, 'Nessuna carta'), 'Aggiungi la tua prima carta per iniziare a registrare le spese.'));
+      return;
+    }
+    const txs = Calc.sortTxs(s.transactions.filter(t => Calc.txTouchesCard(t, cid))).slice(0, 6);
+    if (!txs.length) {
+      box.replaceChildren(h('div', { class: 'empty' }, h('strong', null, 'Nessun movimento recente su ' + card.name), 'Tocca “Aggiungi spesa” per registrare il primo.'));
+      return;
+    }
+    box.replaceChildren(...txs.map(t => {
+      const v = TxView.describe(s, t, today, { cardId: cid });
+      const ro = !Calc.canEditTx(t, App.uid);
+      return h('button', { class: 'txrow', type: 'button', 'data-fk': 'tx:' + t.id, 'data-tx': t.id, onclick: e => Entry.open({ tx: t, trigger: e.currentTarget }) },
+        h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'aria-hidden': 'true' }, icon(v.icon, 20)),
+        h('span', { class: 'txmain' }, h('span', { class: 'txt' }, v.title),
+          h('span', { class: 'txs' }, v.sub + (ro ? ' · di ' + Calc.personName(Calc.txAuthor(s, t)) : ''))),
+        h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount));
+    }));
+  },
+  seeAll() {
+    App.filters = Object.assign(Calc.defaultFilters(), { cardId: App.sel, period: 'all' });
+    App.month = null;
+    App.txLimit = 60;
+    App.setTab('insight', { anchor: 'movimenti' });
+  },
+  dueCard(r) {
+    const s = App.state, today = App.today(), cy = App.cy();
+    const due = Calc.recurringDueDate(r, today, cy);
+    const inputId = 'due-in-' + r.id, errId = 'due-err-' + r.id;
+    const input = h('input', { id: inputId, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: Money.toInput(r.amountCents), 'aria-describedby': errId });
+    const err = h('div', { class: 'ferr', id: errId, 'aria-live': 'polite' });
+    return h('section', { class: 'due', 'aria-labelledby': 'due-t-' + r.id, 'data-rec': r.id },
+      h('span', { class: 'badge' }, icon('repeat', 14, 2.2), 'Da confermare'),
+      h('div', { class: 'due-h' }, h('div', null,
+        h('h3', { class: 'due-t', id: 'due-t-' + r.id }, r.description),
+        h('div', { class: 'due-s' }, Calc.categoryName(s, r.categoryId) + ' · ' + Calc.cardName(s, r.cardId) + ' · ' + (due <= today ? 'previsto il ' : 'in arrivo il ') + Dates.short(due)))),
+      h('div', { class: 'due-row' },
+        h('label', { class: 'sr-only', for: inputId }, 'Importo di ' + r.description + ' in euro'),
+        h('div', { class: 'money-in' }, input, h('span', { 'aria-hidden': 'true' }, '€')),
+        h('button', { class: 'btn', type: 'button', 'data-fk': 'due-skip:' + r.id, onclick: () => Home.skipDue(r) }, 'Salta'),
+        h('button', { class: 'btn btn-primary', type: 'button', 'data-fk': 'due-ok:' + r.id, onclick: () => Home.confirmDue(r, input, err) }, 'Conferma')),
+      err);
+  },
+  confirmDue(r, input, err) {
+    const cents = Money.parse(input.value);
+    if (cents === null || cents <= 0 || cents > MAX_CENTS) {
+      err.textContent = 'Importo non valido: scrivi ad esempio 29,90.';
+      input.setAttribute('aria-invalid', 'true'); input.focus(); return;
+    }
+    input.blur();
+    ctx.actions.confirmRecurring(r, cents, App.cy());
+    Toast.show(r.description + ' registrata: ' + Money.format(-cents));
+    const t = $('#home-txs-title'); if (t) t.focus({ preventScroll: true });
+  },
+  skipDue(r) {
+    ctx.actions.skipRecurring(r, App.cy());
+    Toast.show(r.description + ': saltata per questo mese', { icon: 'info' });
+    const t = $('#home-txs-title'); if (t) t.focus({ preventScroll: true });
+  }
+};

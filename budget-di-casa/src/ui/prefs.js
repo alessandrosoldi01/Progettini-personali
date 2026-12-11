@@ -1,0 +1,31 @@
+/* Preferenze di QUESTO telefono (non condivise): tema chiaro/scuro e onboarding rimandato. */
+const KEY = 'bdc.prefs.v1';
+let cache = null;
+
+function storage() { try { return window.localStorage; } catch (e) { return null; } }
+
+export const Prefs = {
+  get() {
+    if (cache) return cache;
+    let p = {};
+    try { const s = storage(); p = JSON.parse((s && s.getItem(KEY)) || '{}') || {}; } catch (e) { p = {}; }
+    cache = {
+      mode: p.mode === 'light' ? 'light' : 'dark',
+      onboardingLater: p.onboardingLater && typeof p.onboardingLater === 'object' ? p.onboardingLater : {},
+      // ultima persona che ha usato l'app su questo telefono: serve solo a colorare l'avvio con il suo tema
+      lastPerson: p.lastPerson === 'ale' || p.lastPerson === 'giu' ? p.lastPerson : null
+    };
+    return cache;
+  },
+  set(patch) {
+    cache = Object.assign({}, Prefs.get(), patch);
+    try { const s = storage(); if (s) s.setItem(KEY, JSON.stringify(cache)); } catch (e) { /* memoria non disponibile */ }
+    return cache;
+  },
+  laterFor(uid) { return !!Prefs.get().onboardingLater[uid]; },
+  setLater(uid, v) {
+    const m = Object.assign({}, Prefs.get().onboardingLater);
+    if (v) m[uid] = true; else delete m[uid];
+    Prefs.set({ onboardingLater: m });
+  }
+};

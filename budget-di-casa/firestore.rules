@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// Regole di sicurezza Firestore di "Budget di Casa".
+//
+// PRIMA DI PUBBLICARLE sostituisci i due segnaposto con gli UID reali
+// (Firebase Console -> Authentication -> Utenti -> colonna "UID utente").
+// Non salvare mai gli UID reali in questo repository pubblico.
+//
+//   UID_ALESSANDRO -> UID dell'account di Alessandro
+//   UID_GIULIA     -> UID dell'account di Giulia
+//
+// Riassunto:
+// - lettura di tutto solo ai due account autorizzati;
+// - cards: crea/modifica/elimina solo il titolare (ownerUid == utente collegato);
+// - transactions: crea solo chi le registra (createdBy == utente collegato),
+//   modifica/elimina solo chi le ha create;
+// - categories, budget, recurring, settings: scrivibili da entrambi.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isFamily() {
+      return request.auth != null
+        && (request.auth.uid == 'UID_ALESSANDRO' || request.auth.uid == 'UID_GIULIA');
+    }
+
+    match /cards/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isFamily()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if isFamily() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /transactions/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isFamily()
+        && resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if isFamily() && resource.data.createdBy == request.auth.uid;
+    }
+
+    match /categories/{id} {
+      allow read, write: if isFamily();
+    }
+
+    match /budget/{id} {
+      allow read, write: if isFamily();
+    }
+
+    match /recurring/{id} {
+      allow read, write: if isFamily();
+    }
+
+    match /settings/{id} {
+      allow read, write: if isFamily();
+    }
+  }
+}

@@ -1,0 +1,164 @@
+/* Actions: le operazioni dell'utente, tradotte in scritture del repository.
+   - L'interfaccia NON aspetta la conferma del server (offline resterebbe bloccata): Firestore applica
+     subito la modifica in locale (latency compensation) e la invia appena c'è rete.
+   - Se il server rifiuta (es. permessi), Firestore annulla la modifica locale e qui si mostra un
+     messaggio chiaro, senza gergo tecnico.
+   - Si scrive solo se qualcosa è cambiato. */
+import { Calc } from '../core/calc.js';
+import { Model } from '../core/model.js';
+import { normalizeStart } from '../core/cycle.js';
+
+export function errorMessage(err) {
+  const code = (err && err.code) || '';
+  switch (code) {
+    case 'permission-denied':
+      return 'Modifica non consentita: puoi cambiare solo le tue carte e i movimenti che hai registrato tu.';
+    case 'unauthenticated':
+      return 'Sessione scaduta: esci e accedi di nuovo.';
+    case 'resource-exhausted':
+      return 'Limite gratuito di oggi raggiunto: le modifiche riprenderanno più tardi.';
+    case 'unavailable':
+    case 'deadline-exceeded':
+      return 'Connessione assente o instabile: riprova quando sei online.';
+    case 'failed-precondition':
+    case 'aborted':
+      return 'Gli stessi dati sono stati appena modificati dall’altro telefono: riprova.';
+    case 'not-found':
+      return 'Questo elemento non esiste più: forse è stato eliminato dall’altro telefono.';
+    case 'bdc/person-taken':
+      return 'Questa persona è già associata all’altro account.';
+    case 'bdc/already-associated':
+      return 'Questo account è già associato all’altra persona.';
+    default:
+      return 'Qualcosa non ha funzionato. Riprova tra poco.';
+  }
+}
+
+export function createActions({ repo, store, today, onError }) {
+  const st = () => store.state;
+  const track = p => {
+    store.trackWrite(p);
+    p.catch(err => onError(errorMessage(err), err));
+    return p;
+  };
+  const me = () => ({ uid: st().uid, personId: st().me });
+
+  return {
+    /* ---------------- Transazioni ---------------- */
+    addTx(draft) {
+      const { uid, personId } = me();
+      const id = repo.newTxId();
+      const data = Model.txDoc(draft, uid, personId);
+      track(repo.addTx(id, data, { bumpLedger: Calc.needsLedgerBump([draft.date], today()) }));
+      return id;
+    },
+    /** Aggiorna solo i campi cambiati; restituisce false se non c'era niente da salvare. */
+    updateTx(original, draft) {
+      const patch = Model.txPatch(original, draft);
+      if (!Object.keys(patch).length) return false;
+      track(repo.updateTx(original.id, patch, { bumpLedger: Calc.needsLedgerBump([original.date, draft.date], today()) }));
+      return true;
+    },
+    deleteTx(t) {
+      let unhandle = null;
+      if (t.recurringId) {
+        const rec = st().recurring.find(r => r.id === t.recurringId);
+        const key = Calc.recurringKeyOfTx(rec, t.id);
+        if (rec && key) unhandle = { recId: rec.id, key };
+      }
+      track(repo.deleteTx(t.id, { unhandle, bumpLedger: Calc.needsLedgerBump([t.date], today()) }));
+    },
+
+    /* ---------------- Carte (sempre dell'utente collegato) ---------------- */
+    createCard(fields) {
+      const { uid, personId } = me();
+      const id = repo.newCardId();
+      track(repo.createCard(id, Model.cardDoc(fields, uid, personId)));
+      return id;
+    },
+    updateCard(card, fields) {
+      const patch = Model.changed(card, fields, ['name', 'style', 'last4', 'initialCents', 'archived']);
+      if (!Object.keys(patch).length) return false;
+      track(repo.updateCard(card.id, patch));
+      return true;
+    },
+
+    /* ---------------- Categorie ---------------- */
+    createCategory(fields) {
+      const id = repo.newCategoryId();
+      const order = st().categories.reduce((m, c) => Math.max(m, c.order || 0), 0) + 1;
+      track(repo.createCategory(id, Model.categoryDoc(Object.assign({ order }, fields))));
+      return id;
+    },
+    updateCategory(cat, fields) {
+      const patch = Model.changed(cat, fields, ['name', 'icon', 'archived']);
+      if (!Object.keys(patch).length) return false;
+      track(repo.updateCategory(cat.id, patch));
+      return true;
+    },
+    seedCategories() { return repo.seedCategories(); },
+
+    /* ---------------- Budget ---------------- */
+    /** next: { totalCents, byCategory } -> scrive solo gli elementi cambiati (un documento ciascuno). */
+    saveBudget(next) {
+      const cur = st().budget;
+      const changes = [];
+      if ((next.totalCents || 0) !== (cur.totalCents || 0)) changes.push({ categoryId: null, amountCents: next.totalCents || 0 });
+      const ids = new Set(Object.keys(cur.byCategory).concat(Object.keys(next.byCategory)));
+      for (const id of ids) {
+        const a = cur.byCategory[id] || 0, b = next.byCategory[id] || 0;
+        if (a !== b) changes.push({ categoryId: id, amountCents: b });
+      }
+      if (!changes.length) return false;
+      track(repo.saveBudget(changes));
+      return true;
+    },
+
+    /* ---------------- Spese ricorrenti ---------------- */
+    createRecurring(fields) {
+      const id = repo.newRecurringId();
+      track(repo.createRecurring(id, Model.recurringDoc(fields), st().uid));
+      return id;
+    },
+    updateRecurring(rec, fields) {
+      const patch = Model.changed(rec, Model.recurringDoc(Object.assign({}, rec, fields)), ['description', 'cardId', 'categoryId', 'amountCents', 'day', 'active']);
+      if (!Object.keys(patch).length) return false;
+      track(repo.updateRecurring(rec.id, patch));
+      return true;
+    },
+    deleteRecurring(rec) { track(repo.deleteRecurring(rec.id)); },
+    confirmRecurring(rec, amountCents, cy) {
+      const { uid, personId } = me();
+      const t = today();
+      const monthKey = cy.key(t);
+      const date = Calc.recurringDate(rec, t, cy);
+      const txId = repo.newTxId();
+      const txData = Model.txDoc({ type: 'expense', amountCents, date, cardId: rec.cardId, categoryId: rec.categoryId, note: rec.description, recurringId: rec.id }, uid, personId);
+      track(repo.confirmRecurring({
+        recId: rec.id, txId, txData, monthKey,
+        newAmount: amountCents !== rec.amountCents ? amountCents : null,
+        prune: Model.handledToPrune(rec.handled, monthKey),
+        bumpLedger: Calc.needsLedgerBump([date], t)
+      }));
+      return txId;
+    },
+    skipRecurring(rec, cy) {
+      const monthKey = cy.key(today());
+      track(repo.skipRecurring({ recId: rec.id, monthKey, prune: Model.handledToPrune(rec.handled, monthKey) }));
+    },
+
+    /* ---------------- Impostazioni condivise ---------------- */
+    setCycleStart(n) {
+      const v = normalizeStart(n);
+      if (store.settings.cycleSet && v === store.settings.cycleStart) return false;
+      track(repo.setCycleStart(v));
+      return true;
+    },
+    /** Associazione account -> persona: serve la rete (transazione), quindi qui si aspetta l'esito. */
+    claimProfile(personId) {
+      const p = repo.claimProfile(st().uid, personId);
+      store.trackWrite(p);
+      return p;
+    }
+  };
+}
