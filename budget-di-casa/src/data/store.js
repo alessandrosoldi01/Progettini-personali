@@ -4,7 +4,10 @@
    - i totali per carta dei movimenti più vecchi della finestra in diretta ("preSums"), messi in cache
      sul telefono e ricalcolati solo quando cambia il mese o quando qualcuno modifica un movimento vecchio
      (settings/ledger), così i saldi restano esatti senza rileggere tutto lo storico a ogni apertura;
-   - lo storico completo, caricato solo su richiesta (filtro "Tutto"). */
+   - lo storico completo, caricato solo su richiesta (filtro "Tutto").
+   La finestra in diretta copre sempre gli ultimi 6 mesi di budget, anche quando un mese personalizzato
+   parte molto prima del solito (Calc.windowStart con il ciclo): se i mesi personalizzati cambiano, la
+   finestra si sposta da sola (avanti: totali aggiornati in locale; indietro: totali riletti). */
 import { Model } from '../core/model.js';
 import { Calc } from '../core/calc.js';
 import { createCycle } from '../core/cycle.js';
@@ -24,6 +27,9 @@ export function createStore({ repo, storage, today, onlineFn }) {
   let uid = null;
   let sub = null;
   let windowStart = null;
+  let listenStart = null; // inizio della finestra dell'ultimo listener aperto sulle transazioni
+  let txStart = null;     // inizio della finestra a cui appartengono i movimenti ricevuti (raw.transactions)
+  let cycleMemo = { settings: null, cy: null };
   let settings = Model.settings([]);
   let settingsServer = false;
   let pending = 0;
@@ -57,12 +63,17 @@ export function createStore({ repo, storage, today, onlineFn }) {
     });
   }
 
+  /** I movimenti ricevuti coprono tutta la finestra? (dopo uno spostamento indietro, finché arriva il nuovo listener, no) */
+  const covered = () => !txStart || txStart <= windowStart;
+
   function derive() {
     const profiles = settings.profiles;
     const byCreated = (a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1);
     const parseTxs = list => list.map(d => Model.tx(d.id, d.data, profiles)).filter(Boolean);
     const live = parseTxs(raw.transactions).filter(t => !windowStart || t.date >= windowStart);
-    const hist = history.docs && history.boundary === windowStart ? parseTxs(history.docs).filter(t => t.date < windowStart) : null;
+    const full = covered();
+    const hist = full && history.docs && history.boundary === windowStart ? parseTxs(history.docs).filter(t => t.date < windowStart) : null;
+    const preOk = full && pre.boundary === windowStart;
     state = {
       uid, me: uid ? (profiles[uid] || null) : null,
       profiles, claims: settings.claims,
@@ -76,10 +87,12 @@ export function createStore({ repo, storage, today, onlineFn }) {
       recurring: raw.recurring.map(d => Model.recurring(d.id, d.data)).filter(Boolean)
         .sort((a, b) => a.day - b.day || byCreated(a, b)),
       cycleStart: settings.cycleStart,
+      cycleOverrides: settings.cycleOverrides,
       ledgerVersion: settings.ledgerVersion,
-      windowStart,
-      preSums: pre.boundary === windowStart ? pre.sums : {},
-      preStatus: pre.boundary === windowStart ? pre.status : 'loading'
+      // da qui in poi i movimenti sono tutti caricati (i mesi più vecchi servono lo storico)
+      windowStart: full ? windowStart : txStart,
+      preSums: preOk ? pre.sums : {},
+      preStatus: preOk ? pre.status : 'loading'
     };
     dirty = false;
     return state;
@@ -129,16 +142,49 @@ export function createStore({ repo, storage, today, onlineFn }) {
     });
   }
 
+  /* ---------------- Finestra in diretta ---------------- */
+  function cycle() {
+    if (cycleMemo.settings !== settings) cycleMemo = { settings, cy: createCycle(settings.cycleStart, settings.cycleOverrides) };
+    return cycleMemo.cy;
+  }
+  /** Inizio della finestra adatto a oggi e ai mesi di budget attuali (con i mesi personalizzati). */
+  const wantedWindow = () => Calc.windowStart(today(), undefined, cycle());
+  /** Sposta la finestra in diretta (cambio di mese o mesi personalizzati cambiati): nuovo listener sulle transazioni. */
+  function moveWindow(next) {
+    if (!uid || !sub || !next || next === windowStart) return false;
+    if (next > windowStart && covered() && loaded.transactions && pre.boundary === windowStart && (pre.status === 'ok' || pre.status === 'cached')) {
+      // avanti: aggiorna i totali in locale con i movimenti che escono dalla finestra (nessuna lettura extra)
+      const leaving = raw.transactions.map(d => Model.tx(d.id, d.data, settings.profiles)).filter(t => t && t.date >= windowStart && t.date < next);
+      const delta = Calc.preSumsFrom(leaving);
+      const sums = Object.assign({}, pre.sums);
+      for (const k of Object.keys(delta)) sums[k] = (sums[k] || 0) + delta[k];
+      pre = { boundary: next, ledger: pre.ledger, sums, status: pre.status };
+      savePre();
+    }
+    // indietro (o totali non pronti): i totali per il nuovo inizio si rileggono (ensurePre), salvo cache valida
+    windowStart = next;
+    history = { boundary: null, ledger: null, docs: null, status: 'idle' };
+    listenStart = next;
+    sub.setWindowStart(next);
+    ensurePre();
+    notify('data');
+    return true;
+  }
+
   function onData(name, docs, m) {
     raw[name] = docs;
     loaded[name] = true;
     meta[name] = m;
     delete errors[name];
+    if (name === 'transactions') txStart = listenStart;
     if (name === 'settings') {
       const prevLedger = settings.ledgerVersion;
       settings = Model.settings(docs);
       if (!m.fromCache) settingsServer = true;
-      if (settingsServer || !isOnline()) {
+      // i mesi personalizzati possono spostare l'inizio dei 6 mesi di budget: la finestra li segue
+      // (se si sposta, moveWindow ricontrolla già i totali fuori finestra)
+      const moved = moveWindow(wantedWindow());
+      if (!moved && (settingsServer || !isOnline())) {
         if (history.docs && settings.ledgerVersion !== history.ledger) history.status = 'stale';
         if (settings.ledgerVersion !== prevLedger || pre.status !== 'ok') ensurePre();
       }
@@ -166,13 +212,16 @@ export function createStore({ repo, storage, today, onlineFn }) {
     get ready() { return loaded.cards && loaded.categories && loaded.settings && loaded.transactions; },
     get settingsFromServer() { return settingsServer; },
     get errors() { return errors; },
-    cycle() { return createCycle(settings.cycleStart); },
+    /** Ciclo dei mesi di budget (giorno di inizio + mesi personalizzati), ricreato solo quando cambiano le impostazioni. */
+    cycle,
 
     start(userUid) {
       api.stop();
       uid = userUid;
       reset();
-      windowStart = Calc.windowStart(today());
+      windowStart = wantedWindow();
+      listenStart = windowStart;
+      txStart = null;
       loadPreCache();
       sub = repo.subscribe(handlers, windowStart);
       notify('data');
@@ -182,34 +231,20 @@ export function createStore({ repo, storage, today, onlineFn }) {
       if (!uid || !sub || !Object.keys(errors).length) return false;
       sub.unsubscribe();
       errors = {};
+      listenStart = windowStart;
       sub = repo.subscribe(handlers, windowStart);
       notify('data');
       return true;
     },
     stop() {
       if (sub) sub.unsubscribe();
-      sub = null; uid = null; preFetch = null;
+      sub = null; uid = null; preFetch = null; listenStart = null; txStart = null;
       reset();
     },
     /** Da chiamare all'avvio, al ritorno in primo piano e a mezzanotte: sposta la finestra se è cambiato il mese. */
     checkWindow() {
       if (!uid || !sub) return;
-      const next = Calc.windowStart(today());
-      if (next === windowStart) return;
-      // aggiorna i totali in locale con i movimenti che escono dalla finestra (nessuna lettura extra)
-      if (pre.boundary === windowStart && (pre.status === 'ok' || pre.status === 'cached') && next > windowStart) {
-        const leaving = raw.transactions.map(d => Model.tx(d.id, d.data, settings.profiles)).filter(t => t && t.date >= windowStart && t.date < next);
-        const delta = Calc.preSumsFrom(leaving);
-        const sums = Object.assign({}, pre.sums);
-        for (const k of Object.keys(delta)) sums[k] = (sums[k] || 0) + delta[k];
-        pre = { boundary: next, ledger: pre.ledger, sums, status: pre.status };
-        savePre();
-      }
-      windowStart = next;
-      history = { boundary: null, ledger: null, docs: null, status: 'idle' };
-      sub.setWindowStart(next);
-      ensurePre();
-      notify('data');
+      moveWindow(wantedWindow());
     },
     /** Carica lo storico completo (movimenti più vecchi della finestra) per il filtro "Tutto". */
     loadHistory() {

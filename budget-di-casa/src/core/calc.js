@@ -229,14 +229,22 @@ export const Calc = {
       return !personId || c.ownerId === personId;
     }).sort((a, b) => a.day - b.day || (a.description < b.description ? -1 : 1));
   },
-  /** Giorno previsto della ricorrente nel mese di budget corrente. */
+  /**
+   * Giorno previsto della ricorrente nel mese di budget corrente: il primo giorno `day` (o l'ultimo del mese
+   * di calendario, se più corto) che cade nel periodo. Un mese personalizzato può essere più corto o più
+   * lungo del solito: se il giorno non capita mai nel periodo, si usa il suo ultimo giorno.
+   */
   recurringDueDate(rec, today, cy) {
     const cl = cy.label(today), r = cy.range(cl.y, cl.m);
     const at = (y, m) => Dates.iso(y, m, Math.min(rec.day, Dates.daysIn(y, m)));
     const f = Dates.parts(r.from), e = Dates.parts(r.to);
-    let d = at(f.y, f.m);
-    if (d < r.from || d > r.to) d = at(e.y, e.m);
-    return d;
+    const n = (e.y * 12 + e.m) - (f.y * 12 + f.m);
+    for (let k = 0; k <= n; k++) {
+      const mm = Dates.addMonths(f.y, f.m, k);
+      const d = at(mm.y, mm.m);
+      if (d >= r.from && d <= r.to) return d;
+    }
+    return r.to;
   },
   /** Data con cui registrare la ricorrente confermata (mai nel futuro). */
   recurringDate(rec, today, cy) {
@@ -254,11 +262,19 @@ export const Calc = {
   /**
    * Primo giorno dei movimenti caricati in diretta: il 1° del mese di calendario di `LIVE_MONTHS` mesi fa.
    * Indipendente dal giorno di inizio del mese di budget, così copre sempre gli ultimi 6 mesi di budget.
+   * Con il ciclo `cy` (mesi personalizzati) si va più indietro se serve: il 1° del mese di calendario in cui
+   * parte il più vecchio dei 6 mesi di budget, così anche un mese che parte molto prima resta tutto caricato.
    */
-  windowStart(today, months) {
+  windowStart(today, months, cy) {
+    const n = months || LIVE_MONTHS;
     const p = Dates.parts(today);
-    const s = Dates.addMonths(p.y, p.m, -(months || LIVE_MONTHS));
-    return Dates.iso(s.y, s.m, 1);
+    const s = Dates.addMonths(p.y, p.m, -n);
+    const base = Dates.iso(s.y, s.m, 1);
+    if (!cy) return base;
+    const cl = cy.label(today), o = Dates.addMonths(cl.y, cl.m, -(n - 1));
+    const from = Dates.parts(cy.startOf(o.y, o.m));
+    const own = Dates.iso(from.y, from.m, 1);
+    return own < base ? own : base;
   },
   /**
    * Se una scrittura tocca un movimento più vecchio di questa data, gli altri telefoni devono

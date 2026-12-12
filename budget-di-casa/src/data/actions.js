@@ -166,6 +166,17 @@ export function createActions({ repo, store, today, onError }) {
       track(repo.setCycleStart(v));
       return true;
     },
+    /**
+     * Inizio personalizzato del mese di budget {y, m}: `date` "YYYY-MM-DD", null = regola normale.
+     * Si ricontrolla sul ciclo attuale (che può essere appena cambiato dall'altro telefono): si scrive solo
+     * se la data è coerente con i mesi vicini e cambia qualcosa. Restituisce il controllo (cycle.check).
+     */
+    setMonthStart(y, m, date) {
+      const cy = store.cycle();
+      const c = cy.check(y, m, date);
+      if (c.ok && c.changed) track(repo.setCycleOverride(cy.keyOf(y, m), c.value));
+      return c;
+    },
     /** Associazione account -> persona: serve la rete (transazione), quindi qui si aspetta l'esito. */
     claimProfile(personId) {
       const p = repo.claimProfile(st().uid, personId);

@@ -87,3 +87,18 @@ test('Model: scritture con soli campi consentiti e solo i campi cambiati', () =>
   assert.deepEqual(Model.handledToPrune({ '2026-01': 1, '2026-02': 1, '2026-03': 1, '2026-04': 1, '2026-05': 1, '2026-06': 1 }, '2026-07'), ['2026-01']);
   assert.deepEqual(Model.handledToPrune({ '2026-01': 1 }, '2026-02'), []);
 });
+
+test('CSV e impostazioni con i mesi personalizzati', () => {
+  const cyT = createCycle(27, { '2027-01': '2026-12-18' });
+  const st = baseState([E('2026-12-20', 'a-intesa', 'casa', 500), E('2026-12-17', 'a-intesa', 'casa', 300)]);
+  const lines = Csv.build(st, st.transactions, cyT).slice(1).split('\r\n');
+  assert.ok(lines[1].startsWith('20/12/2026;') && lines[1].includes(';Gennaio 2027;'), lines[1]);
+  assert.ok(lines[2].startsWith('17/12/2026;') && lines[2].includes(';Dicembre 2026;'), lines[2]);
+  // Model.settings tiene solo chiavi e date valide; senza "overrides" la mappa è vuota
+  const s = Model.settings([{ id: 'budget-cycle', data: { startDay: 27, overrides: { '2027-01': '2026-12-18', '2027-02': 'x', 'mese': '2026-12-01', '2027-13': '2027-01-01', '2027-03': 5 } } }]);
+  assert.deepEqual(s.cycleOverrides, { '2027-01': '2026-12-18' });
+  assert.equal(s.cycleStart, 27);
+  assert.deepEqual(Model.settings([{ id: 'budget-cycle', data: { startDay: 5 } }]).cycleOverrides, {});
+  assert.deepEqual(Model.settings([{ id: 'budget-cycle', data: { overrides: 'rotto' } }]).cycleOverrides, {});
+  assert.deepEqual(Model.settings([]).cycleOverrides, {});
+});

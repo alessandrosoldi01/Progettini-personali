@@ -1,6 +1,7 @@
 /* Insight famiglia: saldo totale, speso nel mese di budget, confronto sullo stesso periodo, budget,
    grafici accessibili (SVG con descrizione), saldi per carta, movimenti con filtri, ricerca ed export CSV.
-   Si può scorrere tra i mesi di budget caricati; i più vecchi si caricano solo su richiesta. */
+   Si può scorrere tra i mesi di budget caricati (i più vecchi si caricano solo su richiesta) e fino al mese
+   prossimo, così si può già cambiare il suo giorno di inizio (es. Gennaio dal 18 dic per la tredicesima). */
 import { ctx } from '../ctx.js';
 import { $, h, sv, svTitle } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
@@ -22,9 +23,10 @@ export const Insight = {
   /** Movimenti disponibili: finestra in diretta + storico (se caricato). */
   txs(s) { return s.history ? s.history.concat(s.transactions) : s.transactions; },
 
-  /** Mesi consultabili: da quello interamente nella finestra in diretta (o dal più vecchio dello storico) a quello in corso. */
+  /** Mesi consultabili: da quello interamente nella finestra in diretta (o dal più vecchio dello storico) al mese prossimo. */
   bounds(s, cy, today) {
     const cur = cy.label(today);
+    const max = cy.shift(cur.y, cur.m, 1);
     let min = cur;
     for (let k = 1; k < 120; k++) {
       const m = cy.shift(cur.y, cur.m, -k);
@@ -36,16 +38,16 @@ export const Insight = {
       if (cy.cmp(lo, min) < 0) min = lo;
     }
     let sel = App.month || cur;
-    if (cy.cmp(sel, cur) > 0) sel = cur;
+    if (cy.cmp(sel, max) > 0) sel = max;
     if (cy.cmp(sel, min) < 0) sel = min;
-    return { sel, cur, min, isCur: cy.cmp(sel, cur) === 0 };
+    return { sel, cur, min, max, isCur: cy.cmp(sel, cur) === 0, isFuture: cy.cmp(sel, cur) > 0 };
   },
 
   render() {
     const s = App.state, today = App.today(), cy = App.cy();
     const b = Insight.bounds(s, cy, today);
     Insight.cur = b;
-    const { sel, isCur } = b;
+    const { sel, isCur, isFuture } = b;
     const r = cy.range(sel.y, sel.m);
     const txs = Insight.txs(s);
     const view = h('div', { class: 'view view-insight' });
@@ -71,9 +73,9 @@ export const Insight = {
       h('section', { class: 'tile', 'aria-labelledby': 'tile-spent-l' },
         h('div', { class: 'tile-l', id: 'tile-spent-l' }, isCur ? 'Speso questo mese' : 'Speso a ' + cy.monthName(sel.m)),
         h('div', { class: 'tile-v num', id: 'spent-month' }, Money.format(spent)),
-        h('div', { class: 'tile-s' }, since + ', senza giroconti')),
-      Insight.compareTile(cmp, prevKnown)));
-    view.append(Insight.budgetBox(s, txs, spent, r, isCur));
+        h('div', { class: 'tile-s' }, isFuture ? 'Non ancora iniziato: ' + cy.text(sel.y, sel.m) : since + ', senza giroconti')),
+      Insight.compareTile(cmp, prevKnown, isFuture)));
+    view.append(Insight.budgetBox(s, txs, spent, r, isCur ? 'cur' : isFuture ? 'future' : 'past'));
     // grafici
     view.append(h('div', { class: 'sec' }, h('h2', null, isCur ? 'Il mese in grafici' : cy.name(sel.y, sel.m) + ' in grafici')));
     view.append(Insight.chartCategories(Calc.byCategory(s, txs, r.from, r.to), sel, cy));
@@ -88,11 +90,12 @@ export const Insight = {
 
   /* ---------------- Mese di budget ---------------- */
   monthNav(s, cy, b) {
-    const { sel, cur, min, isCur } = b;
+    const { sel, cur, min, max, isCur } = b;
     const prev = cy.shift(sel.y, sel.m, -1), next = cy.shift(sel.y, sel.m, 1);
-    const canPrev = cy.cmp(sel, min) > 0;
+    const canPrev = cy.cmp(sel, min) > 0, canNext = cy.cmp(sel, max) < 0;
+    const custom = cy.isCustom(sel.y, sel.m);
     const go = (m, focusId) => {
-      App.month = cy.cmp(m, cur) >= 0 ? null : m;
+      App.month = cy.cmp(m, cur) === 0 ? null : m;
       App.txLimit = 60;
       App.render({ focusSel: '#' + focusId });
       const f = $('#' + focusId);
@@ -101,12 +104,16 @@ export const Insight = {
     const nav = h('div', { class: 'monthnav', role: 'group', 'aria-label': 'Mese di budget' },
       h('button', { class: 'mn-btn', type: 'button', id: 'mn-prev', disabled: !canPrev, 'aria-label': 'Mese precedente: ' + cy.name(prev.y, prev.m), onclick: () => go(prev, 'mn-prev') }, icon('chevl', 22, 2.2)),
       h('div', { class: 'mn-label', id: 'mn-label', tabindex: '-1', 'aria-live': 'polite' },
-        h('b', { id: 'mn-name' }, cy.name(sel.y, sel.m)), h('span', null, cy.text(sel.y, sel.m))),
-      h('button', { class: 'mn-btn', type: 'button', id: 'mn-next', disabled: isCur, 'aria-label': 'Mese successivo: ' + cy.name(next.y, next.m), onclick: () => go(next, 'mn-next') }, icon('chevr', 22, 2.2)));
+        h('b', { id: 'mn-name' }, cy.name(sel.y, sel.m)), h('span', { id: 'mn-period' }, cy.text(sel.y, sel.m)),
+        custom ? h('span', { class: 'badge mn-badge', id: 'mn-custom' }, icon('calendar', 14, 2.2), 'Mese personalizzato') : null),
+      h('button', { class: 'mn-btn', type: 'button', id: 'mn-next', disabled: !canNext, 'aria-label': 'Mese successivo: ' + cy.name(next.y, next.m), onclick: () => go(next, 'mn-next') }, icon('chevr', 22, 2.2)));
     const extra = h('div', { class: 'mn-today' });
+    extra.append(h('button', { class: 'linkbtn sm', type: 'button', id: 'mn-edit', 'data-fk': 'mn-edit', 'aria-haspopup': 'dialog',
+      'aria-label': 'Modifica inizio del mese: ' + cy.name(sel.y, sel.m), onclick: e => Editors.monthStart(sel.y, sel.m, e.currentTarget) },
+    icon('calendar', 16, 2), 'Modifica inizio del mese'));
     if (!isCur) extra.append(h('button', { class: 'linkbtn sm', type: 'button', id: 'mn-today', onclick: () => go(cur, 'mn-label') }, 'Torna al mese in corso'));
     if (!canPrev && !s.history) extra.append(Insight.historyButton(s, 'Mesi precedenti'));
-    return h('div', null, nav, extra.childNodes.length ? extra : null);
+    return h('div', null, nav, extra);
   },
   historyButton(s, label) {
     if (s.historyStatus === 'loading') return h('span', { class: 'loadrow' }, h('span', { class: 'spinner sm', 'aria-hidden': 'true' }), 'Caricamento dello storico…');
@@ -119,12 +126,15 @@ export const Insight = {
     if (from === today) return 'Il ' + Dates.short(today);
     return 'Dal ' + Dates.short(from) + ' ' + Dates.alDay(Dates.parts(today).d) + Dates.short(today);
   },
-  compareTile(cmp, known) {
+  compareTile(cmp, known, future) {
     const label = (cmp.partial ? 'Rispetto allo stesso periodo di ' : 'Rispetto a ') + cmp.prevMonthName;
     const span = r => (r.from === r.to ? Dates.short(r.from) : Dates.short(r.from) + '–' + Dates.short(r.to));
     const range = span(cmp.cur) + ' contro ' + span(cmp.prev);
     let val, cls = '', sub;
-    if (!known) {
+    if (future) {
+      val = [h('span', null, '—')];
+      sub = 'Il confronto comincia quando inizia il mese.';
+    } else if (!known) {
       val = [h('span', null, '—')];
       sub = 'I movimenti di ' + cmp.prevMonthName + ' non sono ancora caricati.';
     } else if (cmp.pct === null) {
@@ -147,8 +157,10 @@ export const Insight = {
   },
 
   /* ---------------- Budget ---------------- */
-  statusLine(st, label, isCur) {
-    const rest = isCur ? 'Restano ' : 'Avanzati ';
+  /** mode: 'cur' (mese in corso), 'past' (passato), 'future' (mese prossimo, non ancora iniziato). */
+  statusLine(st, label, mode) {
+    const isCur = mode === 'cur';
+    const rest = mode === 'past' ? 'Avanzati ' : 'Restano ';
     if (st.level === 'over') return h('div', { class: 'status over' }, icon('alert', 16, 2.2),
       h('span', null, (label ? label + ': budget superato' : 'Budget superato') + ' di ' + Money.format(-st.remaining) + ' (' + Math.floor(st.pct) + '%).'));
     if (st.level === 'warn') return h('div', { class: 'status warn' }, icon('warn', 16, 2.2),
@@ -162,7 +174,7 @@ export const Insight = {
       'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.floor(Math.min(100, st.pct))), 'aria-valuetext': Math.floor(st.pct) + '% usato' },
     h('div', { class: 'fill ' + (st.level === 'ok' ? '' : st.level), 'data-w': w }));
   },
-  budgetBox(s, txs, spent, r, isCur) {
+  budgetBox(s, txs, spent, r, mode) {
     const b = s.budget;
     const box = h('section', { class: 'box', 'aria-labelledby': 'budget-l', id: 'budget-box' });
     const st = Calc.budgetStatus(spent, b.totalCents);
@@ -172,7 +184,7 @@ export const Insight = {
     } else {
       box.append(h('div', { class: 'box-h' }, h('b', { id: 'budget-l' }, 'Budget mensile'),
         h('span', { class: 'num' }, Money.short(spent).replace(NBSP + '€', '') + ' / ' + Money.short(b.totalCents))),
-      Insight.bar(st, false, 'Budget mensile usato'), Insight.statusLine(st, null, isCur));
+      Insight.bar(st, false, 'Budget mensile usato'), Insight.statusLine(st, null, mode));
     }
     const ids = Object.keys(b.byCategory).filter(id => b.byCategory[id] > 0 && Calc.category(s, id));
     if (ids.length) {
@@ -183,7 +195,7 @@ export const Insight = {
         const cs = Calc.budgetStatus(per.reduce((a, x) => (x.categoryId === id ? a + x.cents : a), 0), b.byCategory[id]);
         wrap.append(h('div', { class: 'bcat-row' },
           h('div', { class: 'bcat-h' }, h('span', null, name), h('span', { class: 'num' }, Money.format(cs.spent) + ' / ' + Money.format(cs.budget))),
-          Insight.bar(cs, true, 'Budget ' + name + ' usato'), Insight.statusLine(cs, name, isCur)));
+          Insight.bar(cs, true, 'Budget ' + name + ' usato'), Insight.statusLine(cs, name, mode)));
       }
       box.append(wrap);
     }

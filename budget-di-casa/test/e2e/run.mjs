@@ -193,6 +193,42 @@ async function addCard(page, trigger, c) {
 async function keypad(page, keys) {
   for (const k of keys) await page.click('#dlg-entry .key[data-k="' + k + '"]');
 }
+/** Nuova spesa dalla Home con il tastierino (importo in euro interi, es. '12'). */
+async function addExpense(page, euros, cat, note, date) {
+  await page.click('#nav-home');
+  await page.click('#btn-add-expense');
+  await page.waitForSelector('#dlg-entry[open]');
+  await keypad(page, euros.split(''));
+  await page.click('#entry-cats .cat[data-cat="' + cat + '"]');
+  await page.fill('#entry-note', note);
+  await page.fill('#entry-date', date);
+  await page.click('#entry-save');
+  await page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+}
+/** Elimina un movimento dall'elenco di Insight (con conferma). */
+async function deleteFromInsight(page, note) {
+  await page.locator('#ins-list .txline', { hasText: note }).click();
+  await page.waitForSelector('#dlg-entry[open] #entry-delete');
+  await page.click('#entry-delete');
+  await page.waitForSelector('#dlg-alert[open]');
+  await page.click('#dlg-alert .btn-dangerfill');
+  await page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+}
+/** Scorre i mesi di Insight di k passi (negativo = indietro), controllando il nome a ogni passo. */
+async function stepMonths(page, cy, from, k) {
+  let m = from;
+  for (let i = 0; i < Math.abs(k); i++) {
+    m = cy.shift(m.y, m.m, k > 0 ? 1 : -1);
+    await page.click(k > 0 ? '#mn-next' : '#mn-prev');
+    await expectText(page, '#mn-name', cy.name(m.y, m.m));
+  }
+  return m;
+}
+/* Testi delle date come nell'app: "il 18 nov", "del 27 dic", "Novembre" */
+const il = iso => Dates.ilDay(Dates.parts(iso).d) + Dates.short(iso);
+const del = iso => Dates.delDay(Dates.parts(iso).d) + Dates.short(iso);
+const monthOnly = m => Dates.cap(Dates.monthName(m));
+const daysOf = r => { const n = Dates.diffDays(r.from, r.to) + 1; return n + (n === 1 ? ' giorno' : ' giorni'); };
 const cardsOf = page => page.evaluate(() => window.__bdcTest.state().cards.map(c => ({ id: c.id, name: c.name, ownerId: c.ownerId })));
 const txs = async () => (await E.adminList('transactions')).map(d => Object.assign({ id: d.id }, d.data));
 
@@ -607,6 +643,264 @@ try {
     await A.page.selectOption('#cycle-start', '27');
     await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m), 20000);
     await shot(A.page, 'impostazioni', { quiet: true });
+  });
+
+  /* ---------------- Mesi con inizio personalizzato ---------------- */
+  const mp = {}; // stato condiviso tra i passi dei mesi personalizzati
+  await step('Mese personalizzato: Alessandro anticipa l’inizio del mese, Giulia vede periodo, totali e budget in tempo reale', async () => {
+    const P = cy27.shift(curM.y, curM.m, -1), N = cy27.shift(curM.y, curM.m, 1);
+    const dM = cy27.startOf(curM.y, curM.m);          // inizio normale del mese in corso (es. 27 nov)
+    mp.keyM = cy27.keyOf(curM.y, curM.m);
+    mp.newStart = Dates.addDays(dM, -9);              // nuovo inizio (es. 18 nov): come la tredicesima
+    const xDate = Dates.addDays(dM, -5);              // spesa che passa dal mese prima a quello in corso
+    mp.cyX = createCycle(27, { [mp.keyM]: mp.newStart });
+    await G.page.click('#nav-insight');
+    mp.family0 = 235000 - 4000; // saldo famiglia a questo punto (spesa di 40,00 €), da ritrovare alla fine
+    await expectText(G.page, '#family-total', eur(mp.family0));
+    await addExpense(A.page, '12', 'casa', 'Cena di fine mese', xDate);
+    await expectText(A.page, '#toast span', 'Spesa salvata: -12,00 € su Carta Intesa');
+    await expectText(G.page, '#family-total', eur(mp.family0 - 1200), 20000);
+    // di solito la spesa conta nel mese prima
+    await A.page.click('#nav-insight');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await expectText(A.page, '#spent-month', eur(4000));
+    await stepMonths(A.page, cy27, curM, -1);
+    await expectText(A.page, '#spent-month', eur(1200));
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    // foglio "Inizio del mese"
+    await A.page.click('#mn-edit');
+    await A.page.waitForSelector('#dlg-sheet[open] #ms-date');
+    await expectText(A.page, '#sheet-title', 'Inizio del mese');
+    await expectText(A.page, '#ms-name', cy27.name(curM.y, curM.m));
+    await expectText(A.page, '#ms-cur', 'Ora va ' + cy27.text(curM.y, curM.m) + '.');
+    assert.equal(await A.page.getAttribute('#ms-date', 'min'), Dates.addDays(cy27.startOf(P.y, P.m), 1));
+    assert.equal(await A.page.getAttribute('#ms-date', 'max'), Dates.addDays(cy27.startOf(N.y, N.m), -1));
+    assert.equal(await A.page.locator('#ms-reset').count(), 0, 'niente da ripristinare in un mese normale');
+    // data fuori dall'intervallo: messaggio chiaro e niente salvataggio
+    const errText = 'Il mese deve partire dopo ' + il(cy27.startOf(P.y, P.m)) + ' e prima ' + del(cy27.startOf(N.y, N.m)) + '.';
+    await A.page.fill('#ms-date', cy27.startOf(N.y, N.m));
+    await expectText(A.page, '#ms-date-err', errText);
+    await A.page.click('#ms-save');
+    await expectText(A.page, '#ms-date-err', errText);
+    assert.equal(await A.page.locator('#dlg-sheet[open]').count(), 1, 'il foglio resta aperto');
+    await A.page.fill('#ms-date', cy27.startOf(P.y, P.m));
+    await expectText(A.page, '#ms-date-err', errText);
+    const doc0 = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.ok(!doc0.data.overrides || !Object.keys(doc0.data.overrides).length, 'nessun mese personalizzato salvato');
+    // data valida: anteprima del mese e di quello prima
+    await A.page.fill('#ms-date', mp.newStart);
+    await expectText(A.page, '#ms-date-err', '');
+    const rM = mp.cyX.range(curM.y, curM.m), rP = mp.cyX.range(P.y, P.m);
+    await expectContains(A.page, '#ms-preview', monthOnly(curM.m) + ' andrà ' + mp.cyX.text(curM.y, curM.m) + ' (' + daysOf(rM) + ').');
+    await expectContains(A.page, '#ms-preview', monthOnly(P.m) + ' andrà ' + mp.cyX.text(P.y, P.m) + ' (' + daysOf(rP) + ').');
+    await expectContains(A.page, '#ms-preview', monthOnly(N.m) + ' resta ' + cy27.text(N.y, N.m) + '.');
+    await noOverflow(A.page, 'inizio del mese');
+    await a11y(A.page, 'inizio del mese');
+    await shot(A.page, 'mese-personalizzato-modifica');
+    const t0 = Date.now();
+    await A.page.click('#ms-save');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await expectText(A.page, '#toast span', cy27.name(curM.y, curM.m) + ' ora parte ' + il(mp.newStart) + ': vale anche per Giulia.');
+    await expectText(A.page, '#mn-period', mp.cyX.text(curM.y, curM.m));
+    await expectText(A.page, '#mn-custom', 'Mese personalizzato');
+    await expectText(A.page, '#spent-month', eur(4000 + 1200));
+    await expectContains(A.page, '#budget-box', 'Hai usato il 10% del budget');
+    // Giulia, in tempo reale: periodo, totale speso e budget
+    await expectText(G.page, '#mn-period', mp.cyX.text(curM.y, curM.m), 20000);
+    latency.push(['mese personalizzato (A → G)', Date.now() - t0]);
+    await expectText(G.page, '#mn-custom', 'Mese personalizzato');
+    await expectText(G.page, '#spent-month', eur(4000 + 1200));
+    await expectContains(G.page, '#budget-box', 'Hai usato il 10% del budget');
+    await expectText(G.page, '#family-total', eur(mp.family0 - 1200));
+    // su Firestore: solo la chiave del mese, il giorno normale resta 27
+    const doc = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.deepEqual(doc.data.overrides, { [mp.keyM]: mp.newStart });
+    assert.equal(doc.data.startDay, 27);
+    // il mese prima si è accorciato da solo e la spesa non c'è più
+    await stepMonths(A.page, cy27, curM, -1);
+    await expectText(A.page, '#mn-period', mp.cyX.text(P.y, P.m));
+    assert.equal(await A.page.locator('#mn-custom').count(), 0, 'il mese prima non è personalizzato');
+    await expectText(A.page, '#spent-month', eur(0));
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    // CSV: colonna "Mese di budget" con i confini effettivi
+    await A.page.click('#btn-csv');
+    await A.page.waitForSelector('#dlg-sheet[open] #csv-text');
+    const csv = await A.page.inputValue('#csv-text');
+    assert.ok(csv.split(/\r?\n/).some(l => l.startsWith(Dates.ddmmyyyy(xDate) + ';Spesa;Alessandro;Carta Intesa;Casa;Cena di fine mese;-12,00;;;' + cy27.name(curM.y, curM.m) + ';')), csv);
+    await A.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await A.page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(A.page, 'insight mese personalizzato');
+    await a11y(A.page, 'insight mese personalizzato');
+    await shot(A.page, 'insight-mese-personalizzato', { quiet: true });
+  });
+
+  await step('Mese personalizzato: mese passato al bordo della finestra, mese prossimo, Impostazioni, ricaricamento e ripristino', async () => {
+    const old = cy27.shift(curM.y, curM.m, -5);       // il più vecchio dei 6 mesi in diretta
+    const before = cy27.shift(old.y, old.m, -1);
+    const N = cy27.shift(curM.y, curM.m, 1);
+    const keyOld = cy27.keyOf(old.y, old.m);
+    const oldStart = Dates.addDays(cy27.startOf(before.y, before.m), 1); // il primo giorno possibile
+    const cyBoth = createCycle(27, { [mp.keyM]: mp.newStart, [keyOld]: oldStart });
+    const cyOld = createCycle(27, { [keyOld]: oldStart });
+    const ws = Calc.windowStart(today), wsNew = Calc.windowStart(today, undefined, cyBoth);
+    const extends_ = wsNew < ws; // con oggi a metà mese il mese parte prima della finestra normale: la finestra va indietro
+    // una spesa nel primo giorno del nuovo periodo (di solito conta nel mese prima, spesso fuori dalla finestra in diretta)
+    await addExpense(A.page, '9', 'casa', 'Spesa al bordo', oldStart);
+    await expectText(A.page, '#toast span', 'Spesa salvata: -9,00 € su Carta Intesa');
+    const famCents = mp.family0 - 1200; // con la spesa del passo prima
+    await expectText(G.page, '#family-total', eur(famCents - 900), 20000);
+    await A.page.click('#nav-insight');
+    await stepMonths(A.page, cy27, curM, -5);
+    await expectText(A.page, '#spent-month', eur(0));
+    await A.page.click('#mn-edit');
+    await A.page.waitForSelector('#dlg-sheet[open] #ms-date');
+    await A.page.fill('#ms-date', oldStart);
+    await expectContains(A.page, '#ms-preview', monthOnly(before.m) + ' andrà ' + cyBoth.text(before.y, before.m));
+    await A.page.click('#ms-save');
+    await expectText(A.page, '#toast span', cy27.name(old.y, old.m) + ' ora parte ' + il(oldStart) + ': vale anche per Giulia.');
+    await expectText(A.page, '#mn-period', cyBoth.text(old.y, old.m));
+    await expectText(A.page, '#spent-month', eur(900), 20000);
+    await expectContains(A.page, '#ins-list', 'Spesa al bordo', true, 20000);
+    const st = await A.page.evaluate(() => { const s = window.__bdcTest.state(); return { ws: s.windowStart, pre: s.preStatus }; });
+    if (extends_) assert.equal(st.ws, wsNew, 'finestra in diretta estesa fino all’inizio del mese personalizzato');
+    // saldi esatti dopo lo spostamento della finestra, su entrambi
+    await expectText(A.page, '#family-total', eur(famCents - 900), 20000);
+    await expectText(G.page, '#family-total', eur(famCents - 900), 20000);
+    // Giulia: elenco dei mesi personalizzati in Impostazioni (in tempo reale)
+    await G.page.click('#nav-settings');
+    await expectText(G.page, '#cycle-custom [data-month="' + mp.keyM + '"] .gt', cyBoth.name(curM.y, curM.m), 20000);
+    await expectText(G.page, '#cycle-custom [data-month="' + mp.keyM + '"] .gs', cyBoth.text(curM.y, curM.m));
+    await expectText(G.page, '#cycle-custom [data-month="' + keyOld + '"] .gt', cyBoth.name(old.y, old.m));
+    await expectText(G.page, '#cycle-custom [data-month="' + keyOld + '"] .gs', cyBoth.text(old.y, old.m));
+    assert.equal(await G.page.locator('#cycle-custom .gitem').count(), 2);
+    await G.page.evaluate(() => document.getElementById('sec-cycle').scrollIntoView({ block: 'start' }));
+    await noOverflow(G.page, 'impostazioni mesi personalizzati');
+    await a11y(G.page, 'impostazioni mesi personalizzati');
+    await shot(G.page, 'impostazioni-mesi-personalizzati', { quiet: true });
+    // mese prossimo: si può già aprire e personalizzare (qui solo controllo e chiudo)
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await stepMonths(A.page, cy27, curM, 1);
+    await expectText(A.page, '#spent-month', eur(0));
+    await expectContains(A.page, '#tile-spent-l + .tile-v + .tile-s', 'Non ancora iniziato');
+    assert.equal(await A.page.locator('#mn-next').isDisabled(), true, 'oltre il mese prossimo non si va');
+    await A.page.evaluate(() => window.scrollTo(0, 0));
+    await noOverflow(A.page, 'insight mese prossimo');
+    await shot(A.page, 'insight-mese-prossimo', { quiet: true });
+    await A.page.click('#mn-edit');
+    await A.page.waitForSelector('#dlg-sheet[open] #ms-date');
+    await expectText(A.page, '#ms-name', cy27.name(N.y, N.m));
+    assert.equal(await A.page.getAttribute('#ms-date', 'min'), Dates.addDays(mp.newStart, 1), 'dopo l’inizio (personalizzato) del mese in corso');
+    await A.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await A.page.click('#mn-today');
+    // Giulia ripristina il mese in corso dalle Impostazioni
+    await G.page.click('#cycle-custom [data-month="' + mp.keyM + '"]');
+    await G.page.waitForSelector('#dlg-sheet[open] #ms-reset');
+    await expectText(G.page, '#ms-reset', 'Ripristina il 27');
+    await expectText(G.page, '#ms-cur', 'Ora va ' + mp.cyX.text(curM.y, curM.m) + '.');
+    assert.equal(await G.page.isVisible('#ms-badge'), true, 'etichetta “Mese personalizzato” nel foglio');
+    await noOverflow(G.page, 'ripristino mese');
+    await a11y(G.page, 'ripristino mese');
+    await shot(G.page, 'mese-personalizzato-ripristino');
+    await G.page.click('#ms-reset');
+    await expectText(G.page, '#toast span', cy27.name(curM.y, curM.m) + ' torna a partire ' + il(cy27.startOf(curM.y, curM.m)) + ': vale anche per Alessandro.');
+    await expectText(A.page, '#mn-period', cy27.text(curM.y, curM.m), 20000);
+    assert.equal(await A.page.locator('#mn-custom').count(), 0);
+    await expectText(A.page, '#spent-month', eur(4000));
+    let doc = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.deepEqual(doc.data.overrides, { [keyOld]: oldStart });
+    // dopo il ricaricamento Giulia ritrova lo stesso stato (e saldi giusti)
+    await G.page.reload();
+    await splashGone(G.page);
+    await G.page.click('#nav-settings');
+    await expectText(G.page, '#cycle-custom [data-month="' + keyOld + '"] .gs', cyOld.text(old.y, old.m));
+    assert.equal(await G.page.locator('#cycle-custom [data-month="' + mp.keyM + '"]').count(), 0);
+    await G.page.click('#nav-insight');
+    await expectText(G.page, '#family-total', eur(famCents - 900), 20000);
+    await expectText(G.page, '#mn-period', cy27.text(curM.y, curM.m));
+    // pulizia: Alessandro elimina le due spese di prova e ripristina il mese passato
+    await stepMonths(A.page, cyOld, curM, -5);
+    await deleteFromInsight(A.page, 'Spesa al bordo');
+    await expectText(A.page, '#spent-month', eur(0), 20000);
+    await A.page.click('#mn-edit');
+    await A.page.waitForSelector('#dlg-sheet[open] #ms-reset');
+    await A.page.click('#ms-reset');
+    await expectText(A.page, '#toast span', cy27.name(old.y, old.m) + ' torna a partire ' + il(cy27.startOf(old.y, old.m)) + ': vale anche per Giulia.');
+    await expectText(A.page, '#mn-period', cy27.text(old.y, old.m));
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await stepMonths(A.page, cy27, curM, -1); // la cena è tornata nel mese prima
+    await expectText(A.page, '#spent-month', eur(1200));
+    await deleteFromInsight(A.page, 'Cena di fine mese');
+    await expectText(A.page, '#spent-month', eur(0), 20000);
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#spent-month', eur(4000));
+    await expectText(G.page, '#family-total', eur(mp.family0), 20000);
+    await expectText(A.page, '#family-total', eur(mp.family0), 20000);
+    doc = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.deepEqual(doc.data.overrides, {});
+    await G.page.click('#nav-settings');
+    await expectContains(G.page, '#cycle-custom-empty', 'Nessun mese personalizzato', true, 20000);
+    await G.page.click('#nav-insight');
+    await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m));
+  });
+
+  await step('Dati incoerenti (due telefoni quasi insieme su due mesi vicini): si ignora un inizio in modo deterministico e l’app funziona', async () => {
+    const P = cy27.shift(curM.y, curM.m, -1), Q = cy27.shift(curM.y, curM.m, -2);
+    const keyP = cy27.keyOf(P.y, P.m), keyQ = cy27.keyOf(Q.y, Q.m);
+    const dQ = cy27.startOf(Q.y, Q.m);
+    // da sole sono coerenti (Q parte 12 giorni dopo il solito, P 20 giorni prima), insieme si sovrappongono
+    const ov = { [keyQ]: Dates.addDays(dQ, 12), [keyP]: Dates.addDays(dQ, 10) };
+    assert.ok(createCycle(27, { [keyQ]: ov[keyQ] }).isCustom(Q.y, Q.m) && createCycle(27, { [keyP]: ov[keyP] }).isCustom(P.y, P.m));
+    const cyBad = createCycle(27, ov);
+    assert.ok(cyBad.isIgnored(P.y, P.m) && cyBad.isCustom(Q.y, Q.m), 'si ignora il mese più recente');
+    await E.adminSet('settings', 'budget-cycle', { startDay: 27, overrides: ov });
+    // su entrambi i telefoni: stesso risultato, nessun errore
+    await G.page.click('#nav-settings');
+    await expectContains(G.page, '#cycle-custom [data-month="' + keyP + '"] .gs', 'Non applicato: la data salvata (' + Dates.short(ov[keyP]) + ')', true, 20000);
+    await expectText(G.page, '#cycle-custom [data-month="' + keyQ + '"] .gs', cyBad.text(Q.y, Q.m));
+    assert.equal(await G.page.locator('#cycle-custom [data-month="' + keyP + '"] .warnv').count(), 1);
+    await G.page.evaluate(() => document.getElementById('sec-cycle').scrollIntoView({ block: 'start' }));
+    await noOverflow(G.page, 'impostazioni mese non applicato');
+    await a11y(G.page, 'impostazioni mese non applicato');
+    await shot(G.page, 'impostazioni-mese-non-applicato', { quiet: true });
+    await A.page.click('#nav-insight');
+    await expectText(A.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await expectText(A.page, '#mn-period', cy27.text(curM.y, curM.m));
+    await stepMonths(A.page, cy27, curM, -1);
+    await expectText(A.page, '#mn-period', cyBad.text(P.y, P.m), 20000);
+    assert.equal(await A.page.locator('#mn-custom').count(), 0, 'il mese ignorato non risulta personalizzato');
+    await stepMonths(A.page, cy27, P, -1);
+    await expectText(A.page, '#mn-period', cyBad.text(Q.y, Q.m));
+    await expectText(A.page, '#mn-custom', 'Mese personalizzato');
+    await expectText(A.page, '#spent-month', eur(0));
+    await A.page.click('#mn-today');
+    await expectText(A.page, '#spent-month', eur(4000));
+    // Giulia apre il mese ignorato: avviso chiaro e ripristino sempre possibile
+    await G.page.click('#cycle-custom [data-month="' + keyP + '"]');
+    await G.page.waitForSelector('#dlg-sheet[open] #ms-reset');
+    await expectContains(G.page, '#ms-warn', 'non si può usare perché si sovrappone a un mese vicino');
+    await expectContains(G.page, '#ms-preview', 'i periodi non cambiano');
+    assert.equal(await G.page.isVisible('#ms-badge'), false);
+    await noOverflow(G.page, 'mese non applicato');
+    await a11y(G.page, 'mese non applicato');
+    await shot(G.page, 'mese-non-applicato');
+    await G.page.click('#ms-reset');
+    await expectText(G.page, '#toast span', cy27.name(P.y, P.m) + ' torna a partire ' + il(cy27.startOf(P.y, P.m)) + ': vale anche per Alessandro.');
+    await waitFor(async () => { const d = (await E.adminList('settings')).find(x => x.id === 'budget-cycle'); return JSON.stringify(d.data.overrides) === JSON.stringify({ [keyQ]: ov[keyQ] }); }, 'resta solo il mese applicato');
+    await G.page.click('#cycle-custom [data-month="' + keyQ + '"]');
+    await G.page.waitForSelector('#dlg-sheet[open] #ms-reset');
+    await G.page.click('#ms-reset');
+    await expectContains(G.page, '#cycle-custom-empty', 'Nessun mese personalizzato', true, 20000);
+    const doc = (await E.adminList('settings')).find(d => d.id === 'budget-cycle');
+    assert.deepEqual(doc.data.overrides, {});
+    await G.page.click('#nav-insight');
+    await expectText(G.page, '#mn-name', cy27.name(curM.y, curM.m));
+    await expectText(G.page, '#family-total', eur(235000 - 4000));
   });
 
   await step('Eliminazione con conferma (Annulla, poi Elimina): sparisce anche da Giulia', async () => {

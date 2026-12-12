@@ -71,5 +71,7 @@ export const Dates = {
 
   /** Articolo corretto prima di un numero di giorno: "all’8", "all’11", "al 5". */
   alDay(d) { return d === 8 || d === 11 ? 'all’' : 'al '; },
-  dalDay(d) { return d === 8 || d === 11 ? 'dall’' : 'dal '; }
+  dalDay(d) { return d === 8 || d === 11 ? 'dall’' : 'dal '; },
+  ilDay(d) { return d === 8 || d === 11 ? 'l’' : 'il '; },
+  delDay(d) { return d === 8 || d === 11 ? 'dell’' : 'del '; }
 };

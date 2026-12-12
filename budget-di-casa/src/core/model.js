@@ -4,7 +4,7 @@
    Funzioni pure: nessuna dipendenza da Firebase. */
 import { MAX_CENTS, PERSON_IDS, CARD_STYLE_IDS, CAT_ICON_CHOICES, TX_TYPES, SETTINGS_DOCS, DEFAULT_CYCLE_START, RECURRING_HANDLED_KEEP } from './constants.js';
 import { Dates } from './dates.js';
-import { normalizeStart } from './cycle.js';
+import { normalizeStart, cleanOverrides } from './cycle.js';
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -120,7 +120,7 @@ export const Model = {
 
   /** Raccoglie i documenti di `settings`: profili, prenotazioni delle persone, mese di budget, versione dello storico. */
   settings(docs) {
-    const out = { profiles: {}, claims: {}, cycleStart: DEFAULT_CYCLE_START, cycleSet: false, ledgerVersion: 0 };
+    const out = { profiles: {}, claims: {}, cycleStart: DEFAULT_CYCLE_START, cycleSet: false, cycleOverrides: {}, ledgerVersion: 0 };
     for (const { id, data } of docs) {
       if (!data) continue;
       if (id.startsWith(SETTINGS_DOCS.profilePrefix)) {
@@ -132,6 +132,9 @@ export const Model = {
       } else if (id === SETTINGS_DOCS.cycle) {
         out.cycleStart = normalizeStart(data.startDay);
         out.cycleSet = true;
+        // mesi con inizio personalizzato { "YYYY-MM": "YYYY-MM-DD" }: si tengono solo chiavi e date valide
+        // (la coerenza tra mesi vicini la controlla createCycle, che ignora gli inizi che si sovrappongono)
+        for (const o of cleanOverrides(data.overrides)) out.cycleOverrides[o.key] = o.date;
       } else if (id === SETTINGS_DOCS.ledger) {
         out.ledgerVersion = Number.isSafeInteger(data.version) ? data.version : 0;
       }

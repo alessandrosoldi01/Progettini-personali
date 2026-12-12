@@ -250,3 +250,92 @@ test('permessi: si modificano solo le proprie carte e le proprie transazioni', (
   assert.equal(Calc.txOwner(st, t), 'ale');
   assert.equal(Calc.txAuthor(st, E('2026-12-01', 'g-carta', 'casa', 1, '', UID_G)), 'giu');
 });
+
+/* ---------------- Mesi con inizio personalizzato ---------------- */
+const cyT = createCycle(27, { '2027-01': '2026-12-18' }); // tredicesima: Gennaio dal 18 dic
+
+test('mese personalizzato: totali, stesso periodo, ultimi mesi e filtri usano i confini effettivi', () => {
+  const txs = [
+    E('2026-12-10', 'a-intesa', 'casa', 1000),    // Dicembre (in entrambi i casi)
+    E('2026-12-20', 'a-intesa', 'alimentari', 2000), // Dicembre di solito, Gennaio con la tredicesima
+    E('2027-01-10', 'a-intesa', 'casa', 4000),    // Gennaio
+    E('2027-01-27', 'a-intesa', 'casa', 8000)     // Febbraio
+  ];
+  const st = baseState(txs);
+  const sum = (cy, y, m) => { const r = cy.range(y, m); return Calc.sumExpenses(txs, r.from, r.to); };
+  assert.equal(sum(cy27, 2026, 12), 3000);
+  assert.equal(sum(cy27, 2027, 1), 4000);
+  assert.equal(sum(cyT, 2026, 12), 1000);
+  assert.equal(sum(cyT, 2027, 1), 6000);
+  assert.equal(sum(cyT, 2027, 2), 8000);
+  // stesso periodo: il 20 dic siamo al 3° giorno di Gennaio, contro i primi 3 giorni di Dicembre (27-29 nov)
+  const sp = Calc.samePeriod(txs, '2026-12-20', cyT);
+  assert.equal(sp.month, 1);
+  assert.deepEqual(sp.cur, { from: '2026-12-18', to: '2026-12-20' });
+  assert.deepEqual(sp.prev, { from: '2026-11-27', to: '2026-11-29' });
+  assert.equal(sp.current, 2000);
+  // il mese prima (Dicembre accorciato a 21 giorni) viene troncato alla sua fine
+  const late = Calc.samePeriod(txs, '2027-01-26', cyT);
+  assert.deepEqual(late.prev, { from: '2026-11-27', to: '2026-12-17' });
+  const mc = Calc.monthCompare(txs, { y: 2027, m: 1 }, '2027-02-10', cyT);
+  assert.deepEqual([mc.current, mc.previous], [6000, 1000]);
+  assert.deepEqual(Calc.lastMonths(txs, { y: 2027, m: 2 }, 3, cyT).map(m => m.cents), [1000, 6000, 8000]);
+  const f = Object.assign(Calc.defaultFilters(), { period: 'month' });
+  assert.deepEqual(Calc.filterTxs(st, txs, f, '2026-12-20', cyT).map(t => t.date), ['2027-01-10', '2026-12-20']);
+  assert.deepEqual(Calc.filterTxs(st, txs, Object.assign({}, f, { period: 'prev' }), '2026-12-20', cyT).map(t => t.date), ['2026-12-10']);
+  assert.deepEqual(Calc.periodRange('month', '2026-12-20', cyT), { from: '2026-12-18', to: '2027-01-26' });
+});
+
+test('mese personalizzato: ricorrenti per il mese giusto e data prevista sempre dentro il periodo', () => {
+  const st = baseState([], {
+    recurring: [{ id: 'r1', description: 'Affitto', cardId: 'a-intesa', categoryId: 'casa', amountCents: 75000, day: 20, active: true, handled: { '2026-12': { s: 'confirmed', tx: 't1' } } }]
+  });
+  // il 19 dicembre con la tredicesima siamo già in Gennaio: l'affitto di Gennaio è da confermare
+  assert.deepEqual(Calc.pendingRecurring(st, '2026-12-19', 'ale', cy27).map(r => r.id), []);
+  assert.deepEqual(Calc.pendingRecurring(st, '2026-12-19', 'ale', cyT).map(r => r.id), ['r1']);
+  const rec = d => ({ day: d });
+  assert.equal(Calc.recurringDueDate(rec(20), '2026-12-19', cyT), '2026-12-20', 'primo 20 nel periodo 18 dic - 26 gen');
+  assert.equal(Calc.recurringDueDate(rec(5), '2026-12-19', cyT), '2027-01-05');
+  // Dicembre accorciato (27 nov - 17 dic): il 20 non c'è, si usa l'ultimo giorno del mese
+  assert.equal(Calc.recurringDueDate(rec(20), '2026-12-01', cyT), '2026-12-17');
+  assert.equal(Calc.recurringDueDate(rec(28), '2026-12-01', cyT), '2026-11-28');
+  // un mese lungo tre mesi di calendario: la prima occorrenza
+  const long = createCycle(27, { '2027-01': '2026-11-28' });
+  assert.equal(Calc.recurringDueDate(rec(15), '2026-12-01', long), '2026-12-15');
+  for (const today of ['2026-11-30', '2026-12-17', '2027-01-26']) {
+    for (let d = 1; d <= 31; d++) {
+      const c = cyT.label(today), r = cyT.range(c.y, c.m), due = Calc.recurringDueDate(rec(d), today, cyT);
+      assert.ok(due >= r.from && due <= r.to, today + ' giorno ' + d + ' -> ' + due);
+    }
+  }
+});
+
+test('finestra in diretta con i mesi personalizzati: copre sempre i 6 mesi di budget', () => {
+  // senza ciclo o senza mesi personalizzati: identica a prima
+  assert.equal(Calc.windowStart('2026-12-11', undefined, cy27), '2026-06-01');
+  assert.equal(Calc.windowStart('2026-12-11', undefined, cyT), '2026-06-01');
+  // Giugno dal 10 maggio e Luglio dal 20 maggio: la finestra va indietro al 1° maggio
+  const far = createCycle(27, { '2026-06': '2026-05-10', '2026-07': '2026-05-20' });
+  assert.equal(far.isCustom(2026, 7), true);
+  assert.equal(Calc.windowStart('2026-12-11', undefined, far), '2026-05-01');
+  // il mese personalizzato fuori dai 6 mesi non conta
+  assert.equal(Calc.windowStart('2027-02-11', undefined, far), '2026-08-01');
+  // la soglia per lo storico resta più avanti di ogni finestra (le modifiche ai movimenti vecchi avvisano l'altro telefono)
+  assert.ok(Calc.ledgerThreshold('2026-12-11') > Calc.windowStart('2026-12-11', undefined, far));
+  let seed = 3;
+  const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let run = 0; run < 200; run++) {
+    const today = Dates.addDays('2026-12-11', rnd(90));
+    const ov = {};
+    for (let k = 0; k < 4; k++) {
+      const mm = Dates.addMonths(2026, 12, -rnd(7));
+      ov[mm.y + '-' + String(mm.m).padStart(2, '0')] = Dates.addDays(Dates.iso(mm.y, mm.m, 1), -rnd(80));
+    }
+    const cy = createCycle(27, ov);
+    const l = cy.label(today), o = Dates.addMonths(l.y, l.m, -5);
+    const ws = Calc.windowStart(today, undefined, cy);
+    assert.ok(ws <= cy.range(o.y, o.m).from, JSON.stringify(ov) + ' ' + today);
+    assert.ok(ws <= Calc.windowStart(today), 'mai dopo la finestra normale');
+    assert.ok(Calc.ledgerThreshold(today) > ws);
+  }
+});

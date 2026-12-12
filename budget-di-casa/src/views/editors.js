@@ -1,15 +1,23 @@
-/* Editor (sheet): carte (solo le proprie), categorie, budget, spese ricorrenti. */
+/* Editor (sheet): carte (solo le proprie), categorie, budget, spese ricorrenti, inizio di un mese di budget. */
 import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
 import { icon, ICON_NAMES } from '../ui/icons.js';
 import { Modal, Dialog, Toast } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Calc } from '../core/calc.js';
+import { Dates } from '../core/dates.js';
 import { CARD_STYLES, CAT_ICON_CHOICES, PEOPLE, MAX_CENTS } from '../core/constants.js';
 import { App } from '../app.js';
 import { Detail } from './detail.js';
 
 const sheet = () => $('#dlg-sheet');
+
+/* Testi delle date con l'articolo giusto: "il 18 dic", "l’8 dic", "del 27 gen", "al 27 dic". */
+const il = iso => Dates.ilDay(Dates.parts(iso).d) + Dates.short(iso);
+const del = iso => Dates.delDay(Dates.parts(iso).d) + Dates.short(iso);
+const al = iso => Dates.alDay(Dates.parts(iso).d) + Dates.short(iso);
+const monthOnly = m => Dates.cap(Dates.monthName(m));
+const daysOf = r => { const n = Dates.diffDays(r.from, r.to) + 1; return n + (n === 1 ? ' giorno' : ' giorni'); };
 
 export const Editors = {
   field(id, label, input, hint) {
@@ -210,6 +218,103 @@ export const Editors = {
       h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'bud-save', onclick: save }, 'Salva budget'))));
     Modal.open(d, trigger);
     tot.focus({ preventScroll: true });
+  },
+
+  /* ---------------- Inizio di un singolo mese di budget (condiviso) ---------------- */
+  /** Messaggio chiaro per una data non accettata da cycle.check. */
+  monthStartError(c, cy, y, m) {
+    if (c.reason === 'invalid') return 'Scegli una data valida.';
+    if (c.reason === 'conflict') {
+      const names = c.others.map(o => cy.name(o.y, o.m)).join(' e ');
+      return 'Questa data cambierebbe anche ' + names + ', che ha una data salvata. Ripristina prima ' + (c.others.length > 1 ? 'quei mesi.' : 'quel mese.');
+    }
+    if (c.value === null) {
+      // ripristino bloccato: il mese prima o quello dopo è personalizzato e occupa già il giorno normale
+      const k = c.target <= c.after ? -1 : 1, o = cy.shift(y, m, k);
+      return 'Non si può tornare ' + al(c.target) + ': ' + cy.name(o.y, o.m) + ' ora parte ' + il(k < 0 ? c.after : c.before) + '. Cambia prima ' + cy.name(o.y, o.m) + '.';
+    }
+    return 'Il mese deve partire dopo ' + il(c.after) + ' e prima ' + del(c.before) + '.';
+  },
+  /**
+   * Sheet "Inizio del mese" per il mese di budget {y, m}: data di inizio (input nativo), intervallo ammesso,
+   * anteprima del mese e di quello prima, Salva e (se personalizzato) Ripristina. Ogni controllo usa il ciclo
+   * più recente: se l'altro telefono ha appena cambiato un mese vicino, vale la sua modifica.
+   */
+  monthStart(y, m, trigger) {
+    const d = sheet();
+    const close = () => Modal.close(d);
+    const other = Calc.otherPerson(App.state.me);
+    const name = Dates.monthLabel(y, m);
+    const cy0 = App.cy();
+    const prev = cy0.shift(y, m, -1), next = cy0.shift(y, m, 1);
+    const def = cy0.defaultStartOf(y, m), defDay = Dates.parts(def).d;
+    const saved = cy0.savedOf(y, m);
+    const al0 = cy0.allowed(y, m);
+    const inp = h('input', { class: 'inp', id: 'ms-date', type: 'date', min: al0.min, max: al0.max, value: cy0.startOf(y, m), required: 'required', 'aria-describedby': 'ms-date-hint ms-preview' });
+    const cur = h('p', { class: 'ms-cur', id: 'ms-cur' });
+    const badge = h('span', { class: 'badge hidden', id: 'ms-badge' }, icon('calendar', 14, 2.2), 'Mese personalizzato');
+    const hint = h('span');
+    const pv = h('div', { class: 'ms-pv', id: 'ms-preview', 'aria-live': 'polite' });
+    const warn = h('div', { class: 'dnote warnnote hidden', id: 'ms-warn', role: 'note' }, icon('warn', 18, 2.2), h('span'));
+    const line = (txt, strong) => h('p', { class: strong ? 'ms-pv-main' : null }, txt);
+    const update = () => {
+      const cy = App.cy();
+      const al1 = cy.allowed(y, m);
+      inp.min = al1.min; inp.max = al1.max;
+      cur.textContent = 'Ora va ' + cy.text(y, m) + '.';
+      badge.classList.toggle('hidden', !cy.isCustom(y, m));
+      hint.textContent = 'Scegli un giorno tra ' + il(al1.min) + ' e ' + il(al1.max) + ', così non si sovrappone a ' +
+        monthOnly(prev.m) + ' (parte ' + il(al1.after) + ') né a ' + monthOnly(next.m) + ' (parte ' + il(al1.before) + ').';
+      const ign = cy.isIgnored(y, m) ? cy.savedOf(y, m) : null;
+      warn.classList.toggle('hidden', !ign);
+      if (ign) warn.lastChild.textContent = 'La data salvata per questo mese (' + Dates.short(ign) + ') non si può usare perché si sovrappone a un mese vicino: per ora vale la regola normale. Scegli un’altra data oppure ripristina.';
+      const c = cy.check(y, m, inp.value || '');
+      Editors.setErr('ms-date', c.ok || !inp.value ? '' : Editors.monthStartError(c, cy, y, m));
+      if (!c.ok) { pv.replaceChildren(line(inp.value ? 'Con questa data i mesi si sovrapporrebbero.' : 'Scegli il giorno in cui parte il mese.')); return c; }
+      if (!c.changed) { pv.replaceChildren(line('Nessuna modifica: ' + monthOnly(m) + ' va ' + cy.text(y, m) + '.')); return c; }
+      if (c.target === cy.startOf(y, m)) {
+        // si cancella solo una data salvata che non cambia nulla (non applicata o uguale alla regola normale)
+        pv.replaceChildren(line('Salvando si cancella la data salvata: i periodi non cambiano, ' + monthOnly(m) + ' resta ' + cy.text(y, m) + '.'));
+        return c;
+      }
+      const n = c.next;
+      pv.replaceChildren(
+        line(monthOnly(m) + ' andrà ' + n.text(y, m) + ' (' + daysOf(n.range(y, m)) + ').', true),
+        line(monthOnly(prev.m) + ' andrà ' + n.text(prev.y, prev.m) + ' (' + daysOf(n.range(prev.y, prev.m)) + ').'),
+        line(monthOnly(next.m) + ' resta ' + n.text(next.y, next.m) + '.'));
+      return c;
+    };
+    const done = (c, restored) => {
+      close();
+      if (!c.changed) { Toast.show('Nessuna modifica da salvare', { icon: 'info' }); return; }
+      Toast.show(name + (restored || c.value === null ? ' torna a partire ' : ' ora parte ') + il(c.target) + ': vale anche per ' + other.name + '.');
+    };
+    const save = () => {
+      if (!inp.value) { Editors.setErr('ms-date', 'Scegli una data valida.'); return; }
+      const c = ctx.actions.setMonthStart(y, m, inp.value);
+      if (!c.ok) { update(); Editors.setErr('ms-date', Editors.monthStartError(c, App.cy(), y, m)); return; }
+      done(c, false);
+    };
+    const restore = () => {
+      const c = ctx.actions.setMonthStart(y, m, null);
+      if (!c.ok) { Editors.setErr('ms-date', Editors.monthStartError(c, App.cy(), y, m)); return; }
+      done(c, true);
+    };
+    inp.addEventListener('input', update);
+    inp.addEventListener('change', update);
+    const field = Editors.field('ms-date', 'Il mese parte il', inp, hint);
+    const reset = saved !== null
+      ? h('button', { class: 'btn btn-lg', type: 'button', id: 'ms-reset', 'aria-label': 'Ripristina ' + Dates.ilDay(defDay) + defDay + ': ' + name + ' torna a partire ' + il(def), onclick: restore },
+        icon('restore', 18, 2), 'Ripristina ' + Dates.ilDay(defDay) + defDay)
+      : null;
+    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader('Inizio del mese', 'sheet-title', close),
+      h('div', { class: 'ms-head' }, h('h3', { class: 'ms-name', id: 'ms-name' }, name), cur, badge),
+      h('p', { class: 'hint ms-info' }, 'Un singolo mese può partire prima o dopo il solito. Esempio: la tredicesima arriva il 18 dicembre? Fai partire Gennaio il 18 dic: Dicembre finirà il 17 dic e da Febbraio torna la regola normale. Le spese restano con la loro data, cambia solo il mese in cui contano. Vale anche per ' + other.name + '.'),
+      warn, field, pv,
+      h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'ms-save', onclick: save }, 'Salva'), reset)));
+    update();
+    Editors.setErr('ms-date', '');
+    Modal.open(d, trigger);
   },
 
   /* ---------------- Spesa ricorrente (condivisa) ---------------- */

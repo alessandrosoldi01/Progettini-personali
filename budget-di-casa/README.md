@@ -59,9 +59,9 @@ Per provare l'app a mano con gli emulatori: `npm run emulators`, poi `npm run se
 ## Come è fatta
 
 - `src/core/` — logica pura e testata: importi interi in centesimi (`money.js`), date `YYYY-MM-DD` nel fuso
-  Europe/Rome (`dates.js`), "mese di budget" che parte il giorno N (`cycle.js`: dal 27 dic al 26 gen =
-  "Gennaio"), saldi e statistiche (`calc.js`), CSV per Excel/Numbers (`csv.js`), validazione dei documenti
-  letti da Firestore (`model.js`).
+  Europe/Rome (`dates.js`), "mese di budget" che parte il giorno N, con eventuali mesi personalizzati
+  (`cycle.js`: dal 27 dic al 26 gen = "Gennaio"), saldi e statistiche (`calc.js`), CSV per Excel/Numbers
+  (`csv.js`), validazione dei documenti letti da Firestore (`model.js`).
 - `src/data/` — `firebase.js` (Auth con persistenza locale, Firestore con cache persistente multi-scheda),
   `repo.js` (l'unico modulo che legge/scrive il database), `store.js` (snapshot in tempo reale → stato
   dell'interfaccia, stato di sincronizzazione), `actions.js` (operazioni dell'utente e messaggi d'errore).
@@ -81,15 +81,44 @@ Per provare l'app a mano con gli emulatori: `npm run emulators`, poi `npm run se
 | `categories` | categorie condivise (13 predefinite con id fissi, create al primo avvio se la collezione è vuota). |
 | `budget` | `total` e `cat_<idCategoria>`: un documento per elemento (`amountCents`). |
 | `recurring` | spese ricorrenti: `description`, `cardId`, `categoryId`, `amountCents`, `day`, `handled.<YYYY-MM>` (confermata/saltata in quel mese di budget). |
-| `settings` | `profile-<uid>` e `person-<ale/giu>` (chi è chi), `budget-cycle` (`startDay`, condiviso), `ledger` (`version`, vedi sotto). |
+| `settings` | `profile-<uid>` e `person-<ale/giu>` (chi è chi), `budget-cycle` (`startDay` e `overrides`, condivisi: vedi "Mesi personalizzati"), `ledger` (`version`, vedi sotto). |
 
 Il saldo di una carta non è mai salvato: è sempre `saldo iniziale + ricariche + giroconti in entrata − spese −
 giroconti in uscita`.
 
+### Mesi personalizzati (es. la tredicesima)
+
+Un singolo mese di budget può partire in un giorno diverso dal solito. Esempio: la tredicesima arriva il
+18 dicembre, quindi "Gennaio 2027" parte il 18 dic (dal 18 dic al 26 gen) invece del 27; "Dicembre" si
+accorcia da solo (dal 27 nov al 17 dic) e da "Febbraio" vale di nuovo la regola normale. Le spese restano con
+la loro data: cambia solo il mese in cui contano (totali, budget, confronti, grafici, filtri, CSV, ricorrenti).
+
+- Dove: Insight → "Modifica inizio del mese" sul mese mostrato (si può scorrere fino al mese prossimo, per
+  prepararlo in anticipo) e Impostazioni → Mese di budget → "Mesi personalizzati" (tocco = modifica o
+  "Ripristina il 27", con il giorno normale del momento). Vale per tutti e due, in tempo reale; anche i mesi
+  passati si possono cambiare (i totali si ricalcolano).
+- Dati: `settings/budget-cycle.overrides` = mappa `{ "YYYY-MM": "YYYY-MM-DD" }`. La chiave è il mese di budget
+  (quello in cui il periodo finisce, come nel resto dell'app), il valore il giorno di inizio. Si scrive una
+  chiave alla volta (`set` con `merge`, `deleteField()` per il ripristino), quindi due telefoni che cambiano
+  mesi diversi non si sovrascrivono. Un documento senza `overrides` funziona esattamente come prima;
+  `startDay` resta il giorno normale condiviso. Nessuna collezione nuova e nessun cambio alle regole.
+- Coerenza: i mesi non possono sovrapporsi né lasciare buchi, cioè inizio(mese prima) < inizio(mese) <
+  inizio(mese dopo), usando gli inizi effettivi. Il foglio mostra l'intervallo ammesso e blocca le date fuori
+  ("Il mese deve partire dopo il … e prima del …"); prima di salvare ricontrolla con i dati più recenti.
+- Dati incoerenti in lettura (es. due telefoni che cambiano quasi insieme due mesi vicini, o un giorno di
+  inizio cambiato dopo): `createCycle` scarta le chiavi/date non valide e, scorrendo i mesi dal più vecchio,
+  al primo confine sbagliato ignora una sola data (quella che, tolta, sistema il confine; a parità quella del
+  mese più recente). Il risultato dipende solo dai dati, quindi entrambi i telefoni vedono gli stessi mesi.
+  La data ignorata resta salvata, è segnalata in Impostazioni ("Non applicato") e si può ripristinare.
+
 ### Letture e limiti del piano gratuito
 
 - Listener in tempo reale su `cards`, `categories`, `budget`, `recurring`, `settings` e sui movimenti degli
-  ultimi ~6 mesi (dal 1° del mese di 6 mesi fa: bastano per grafici e confronti).
+  ultimi ~6 mesi (dal 1° del mese di 6 mesi fa: bastano per grafici e confronti). Se un mese personalizzato
+  tra gli ultimi 6 parte prima, la finestra si allarga da sola fino al 1° del mese in cui parte (e torna
+  come prima quando lo si ripristina): i totali dei movimenti più vecchi si rileggono una volta, i saldi restano
+  esatti. Cambiare un mese personalizzato non tocca `settings/ledger`: i saldi delle carte non dipendono dai
+  mesi di budget.
 - I movimenti più vecchi non si rileggono a ogni apertura: i loro totali per carta restano in cache sul
   telefono e si ricalcolano solo a inizio mese o quando qualcuno modifica un movimento vecchio
   (`settings/ledger` cambia nello stesso batch). Lo storico completo si carica solo su richiesta
@@ -107,6 +136,8 @@ giroconti in uscita`.
   lo blocca (nessun dato esce) e Safari/Chrome lo annotano solo nella console sviluppatori.
 - `settings` è scrivibile da entrambi (come da regole): l'associazione persona ↔ account è protetta
   dall'app, non dalle regole.
+- In Insight si arriva al massimo al mese prossimo: un mese più lontano si personalizza quando diventa il
+  mese prossimo (o dopo, anche quando è già passato).
 - Import da estratto conto (OCR) non incluso: la struttura (`core/` + `repo.js`) è pronta per aggiungerlo.
 - Bundle JavaScript di circa 850 KB (circa 245 KB compressi), quasi tutto SDK Firebase; resta in cache dopo
   la prima apertura.

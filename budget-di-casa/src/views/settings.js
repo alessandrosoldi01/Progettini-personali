@@ -1,5 +1,5 @@
-/* Impostazioni: profilo e uscita, aspetto (solo questo telefono), mese di budget (condiviso),
-   carte (si modificano solo le proprie), categorie, budget, spese ricorrenti. */
+/* Impostazioni: profilo e uscita, aspetto (solo questo telefono), mese di budget (condiviso, con l'elenco
+   dei mesi personalizzati), carte (si modificano solo le proprie), categorie, budget, spese ricorrenti. */
 /* global __APP_VERSION__ */
 import { ctx } from '../ctx.js';
 import { h } from '../ui/dom.js';
@@ -9,6 +9,7 @@ import { Prefs } from '../ui/prefs.js';
 import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
 import { Calc } from '../core/calc.js';
+import { Dates } from '../core/dates.js';
 import { createCycle } from '../core/cycle.js';
 import { App } from '../app.js';
 import { Editors } from './editors.js';
@@ -52,19 +53,39 @@ export const Settings = {
     const cycHint = h('p', { class: 'hint below', id: 'cycle-hint' });
     const cycText = c => {
       const l = c.label(App.today());
+      const some = c.customMonths().some(o => o.status === 'custom');
       cycHint.textContent = (c.start === 1
-        ? 'Il mese di budget coincide con il mese di calendario.'
-        : 'Ora: ' + c.name(l.y, l.m) + ', ' + c.text(l.y, l.m) + '. Le spese dal ' + c.start + ' in poi contano nel mese dopo.') + ' Vale per tutti e due.';
+        ? 'Il mese di budget coincide con il mese di calendario' + (some ? ', tranne i mesi personalizzati qui sotto.' : '.')
+        : 'Ora: ' + c.name(l.y, l.m) + ', ' + c.text(l.y, l.m) + '. Le spese dal ' + c.start + ' in poi contano nel mese dopo' + (some ? ', tranne nei mesi personalizzati qui sotto.' : '.')) + ' Vale per tutti e due.';
     };
     cycText(cy);
     cyc.addEventListener('change', () => {
       const v = Number(cyc.value);
-      cycText(createCycle(v));
-      if (ctx.actions.setCycleStart(v)) Toast.show('Il mese di budget ora parte il ' + v + ': vale anche per ' + other.name + '.');
+      const before = new Set(cy.customMonths().filter(o => o.status === 'ignored').map(o => o.key));
+      const next = createCycle(v, s.cycleOverrides);
+      cycText(next);
+      if (!ctx.actions.setCycleStart(v)) return;
+      // un mese personalizzato che con il nuovo giorno si sovrapporrebbe ai vicini non si applica più: lo si dice subito
+      const lost = next.customMonths().filter(o => o.status === 'ignored' && !before.has(o.key)).map(o => next.name(o.y, o.m));
+      Toast.show('Il mese di budget ora parte il ' + v + ': vale anche per ' + other.name + '.' +
+        (lost.length ? ' Attenzione: ' + lost.join(' e ') + (lost.length > 1 ? ' non si possono più applicare' : ' non si può più applicare') + ', controlla i mesi personalizzati.' : ''), lost.length ? { icon: 'warn', ms: 6000 } : undefined);
     });
+    // mesi con inizio personalizzato (tredicesima, ecc.): tocco = modifica o ripristino
+    const customs = cy.customMonths();
+    const monthItem = o => item({ onclick: e => Editors.monthStart(o.y, o.m, e.currentTarget), attrs: { 'data-fk': 'set-month:' + o.key, 'data-month': o.key, 'aria-haspopup': 'dialog' } },
+      icon('calendar', 20, 2),
+      h('span', { class: 'gl' }, h('span', { class: 'gt' }, cy.name(o.y, o.m)),
+        h('span', { class: 'gs' }, o.status === 'ignored'
+          ? 'Non applicato: la data salvata (' + Dates.short(o.date) + ') si sovrappone a un mese vicino'
+          : cy.text(o.y, o.m) + (o.status === 'same' ? ' · come la regola normale' : ''))),
+      o.status === 'ignored' ? h('span', { class: 'gv warnv' }, icon('warn', 18, 2.2)) : null, chev());
     view.append(group('sec-cycle', 'Mese di budget', h('div', { class: 'glist' },
       h('div', { class: 'seg-wrap' }, h('label', { class: 'seg-l', for: 'cycle-start' }, 'Il mese di budget parte il giorno'),
-        h('div', { class: 'selw' }, cyc, icon('chev', 16, 2)))), cycHint));
+        h('div', { class: 'selw' }, cyc, icon('chev', 16, 2)))), cycHint,
+    h('h3', { class: 'pick-h cyc-h', id: 'cycle-custom-h' }, 'Mesi personalizzati'),
+    customs.length
+      ? h('div', { class: 'glist', id: 'cycle-custom', role: 'group', 'aria-labelledby': 'cycle-custom-h' }, customs.map(monthItem))
+      : h('p', { class: 'hint below', id: 'cycle-custom-empty' }, 'Nessun mese personalizzato. Se un mese deve partire in un giorno diverso, per esempio Gennaio dal 18 dicembre perché arriva la tredicesima, aprilo in Insight e tocca “Modifica inizio del mese”. Solo quel mese cambia: il mese prima si accorcia da solo.')));
 
     // carte
     const cardItem = c => {

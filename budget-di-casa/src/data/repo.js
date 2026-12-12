@@ -161,6 +161,14 @@ export function createRepo(db) {
       return setDoc(ref(COL.settings, SETTINGS_DOCS.cycle), { startDay, updatedAt: now() }, { merge: true });
     },
     /**
+     * Inizio personalizzato di UN mese di budget: overrides.<YYYY-MM> = "YYYY-MM-DD" (null = torna alla regola
+     * normale, la chiave si cancella). set con merge tocca solo quella chiave della mappa, funziona anche se il
+     * documento non esiste ancora e offline; le chiavi "YYYY-MM" non contengono punti, quindi sono un solo campo.
+     */
+    setCycleOverride(monthKey, date) {
+      return setDoc(ref(COL.settings, SETTINGS_DOCS.cycle), { overrides: { [monthKey]: date === null ? deleteField() : date }, updatedAt: now() }, { merge: true });
+    },
+    /**
      * "Chi sei?": associa questo account a una persona, una sola volta.
      * La transazione usa settings/person-<persona> come prenotazione, così due telefoni non possono
      * scegliere la stessa persona nello stesso momento.
