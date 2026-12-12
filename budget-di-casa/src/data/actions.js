@@ -7,6 +7,7 @@
 import { Calc } from '../core/calc.js';
 import { Model } from '../core/model.js';
 import { normalizeStart } from '../core/cycle.js';
+import { planBatches } from '../core/batch.js';
 
 export function errorMessage(err) {
   const code = (err && err.code) || '';
@@ -51,6 +52,19 @@ export function createActions({ repo, store, today, onError }) {
       const data = Model.txDoc(draft, uid, personId);
       track(repo.addTx(id, data, { bumpLedger: Calc.needsLedgerBump([draft.date], today()) }));
       return id;
+    },
+    /**
+     * Importazione da screenshot: tutte le bozze (già validate) dell'utente collegato, in batch da massimo
+     * 500 scritture; i batch con movimenti vecchi aggiornano anche settings/ledger (come addTx).
+     */
+    importTxs(drafts) {
+      const { uid, personId } = me();
+      const t = today();
+      const items = drafts.map(d => ({ id: repo.newTxId(), data: Model.txDoc(d, uid, personId), date: d.date }));
+      for (const b of planBatches(items, chunk => Calc.needsLedgerBump(chunk.map(x => x.date), t))) {
+        track(repo.addTxs(b.items, { bumpLedger: b.bump }));
+      }
+      return items.map(x => x.id);
     },
     /** Aggiorna solo i campi cambiati; restituisce false se non c'era niente da salvare. */
     updateTx(original, draft) {

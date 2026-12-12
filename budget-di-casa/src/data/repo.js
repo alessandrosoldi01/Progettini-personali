@@ -70,6 +70,13 @@ export function createRepo(db) {
       if (opts && opts.bumpLedger) bumpLedger(b);
       return b.commit();
     },
+    /** Più movimenti nuovi in un solo batch (importazione): items [{ id, data }], al massimo 499 + ledger. */
+    addTxs(items, opts) {
+      const b = writeBatch(db);
+      for (const it of items) b.set(ref(COL.tx, it.id), Object.assign({}, it.data, { createdAt: now(), updatedAt: now() }));
+      if (opts && opts.bumpLedger) bumpLedger(b);
+      return b.commit();
+    },
     updateTx(id, patch, opts) {
       const b = writeBatch(db);
       b.update(ref(COL.tx, id), Object.assign({}, patch, { updatedAt: now() }));

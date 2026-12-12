@@ -17,6 +17,7 @@ import { Dates } from '../../src/core/dates.js';
 import { createCycle } from '../../src/core/cycle.js';
 import { Calc } from '../../src/core/calc.js';
 import { Money } from '../../src/core/money.js';
+import { makeFakeScreens } from './fake-screens.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const docs = path.resolve(root, '..', 'docs');
@@ -230,6 +231,25 @@ const del = iso => Dates.delDay(Dates.parts(iso).d) + Dates.short(iso);
 const monthOnly = m => Dates.cap(Dates.monthName(m));
 const daysOf = r => { const n = Dates.diffDays(r.from, r.to) + 1; return n + (n === 1 ? ' giorno' : ' giorni'); };
 const cardsOf = page => page.evaluate(() => window.__bdcTest.state().cards.map(c => ({ id: c.id, name: c.name, ownerId: c.ownerId })));
+/** Righe della schermata di controllo dell'importazione da screenshot. */
+const importRows = async page => (await page.evaluate(() => Array.from(document.querySelectorAll('#imp-list .imp-row'), li => ({
+  key: li.dataset.key,
+  desc: li.querySelector('.imp-desc').textContent,
+  amount: li.querySelector('.imp-amt').textContent,
+  meta: li.querySelector('.imp-meta').textContent,
+  info: li.querySelector('.imp-info').textContent,
+  selected: li.querySelector('.imp-ckin').checked
+})))).map(r => Object.assign(r, { amount: norm(r.amount), meta: norm(r.meta), info: norm(r.info) }));
+const rowBy = (rows, start) => { const r = rows.find(x => x.desc.startsWith(start)); assert.ok(r, 'riga «' + start + '» non trovata: ' + rows.map(x => x.desc).join(' | ')); return r; };
+/** Apre l'importazione dalla Home e sceglie uno screenshot (lettura vera con l'OCR sul telefono). */
+async function importShot(page, file) {
+  if (!(await page.locator('#dlg-import[open]').count())) {
+    await page.click('#nav-home');
+    await page.click('#btn-import');
+    await page.waitForSelector('#dlg-import[open] #imp-file', { state: 'attached' });
+  }
+  await page.setInputFiles('#imp-file', file);
+}
 const txs = async () => (await E.adminList('transactions')).map(d => Object.assign({ id: d.id }, d.data));
 
 /* ============================================================================================ */
@@ -1199,6 +1219,189 @@ try {
     await P.page.click('#upd-reload');
     await P.page.waitForSelector('#login-email');
     await P.context.close();
+  });
+
+  /* ---------------- Importa da screenshot (screenshot finti, lettura vera sul telefono) ---------------- */
+  let fake = null;
+  const d0 = today, d1 = Dates.addDays(today, -1), d2 = Dates.addDays(today, -2), d3 = Dates.addDays(today, -3);
+  await step('Importa da screenshot: carte “MPS Conto” e “Buddybank”, schermata iniziale accessibile', async () => {
+    fake = await makeFakeScreens(browser, SHOTS, today);
+    await A.page.click('#nav-home');
+    await addCard(A.page, '#home-add-card', { name: 'MPS Conto', init: '0', style: 'smeraldo' });
+    await addCard(A.page, '#home-add-card', { name: 'Buddybank', init: '0', style: 'notte' });
+    let cards = [];
+    await waitFor(async () => {
+      cards = await cardsOf(A.page);
+      return cards.some(c => c.name === 'MPS Conto') && cards.some(c => c.name === 'Buddybank');
+    }, 'le due carte nuove sul telefono di Alessandro');
+    ids.mps = cards.find(c => c.name === 'MPS Conto').id;
+    ids.buddy = cards.find(c => c.name === 'Buddybank').id;
+    await A.page.click('#btn-import');
+    await A.page.waitForSelector('#dlg-import[open] #imp-file', { state: 'attached' });
+    await expectText(A.page, '#imp-title', 'Importa da screenshot');
+    await expectContains(A.page, '#dlg-import', 'non vengono inviati né salvati');
+    assert.equal(await A.page.getAttribute('#imp-file', 'accept'), 'image/*');
+    assert.equal(await A.page.locator('#imp-file[multiple]').count(), 1);
+    await noOverflow(A.page, 'importa: inizio');
+    await a11y(A.page, 'importa: inizio');
+    await shot(A.page, 'importa-inizio');
+  });
+
+  await step('Importa da screenshot (Buddybank): lettura sul telefono, due screenshot uniti, correzioni, giroconto e salvataggio', async () => {
+    const txBefore = (await txs()).length;
+    await importShot(A.page, fake.files.buddy1);
+    // indicatore di avanzamento accessibile mentre legge (la prima volta carica anche la lingua)
+    await A.page.waitForSelector('#imp-progress[role="progressbar"]', { timeout: 5000 });
+    await expectText(A.page, '#imp-status', /^(Preparo il lettore di testo…|Carico i dati della lingua italiana…|Sto leggendo lo screenshot…)$/);
+    await expectText(A.page, '#imp-found', 'Ho trovato 5 movimenti', 90000);
+    await expectContains(A.page, '#imp-card', 'Buddybank');
+    await expectContains(A.page, '#imp-list', 'contabilizzare', false);
+    // secondo screenshot, in parte uguale al primo: la parte in comune conta una volta
+    await A.page.setInputFiles('#imp-file', fake.files.buddy2);
+    await expectText(A.page, '#imp-found', 'Ho trovato 6 movimenti', 60000);
+    await expectContains(A.page, '#imp-notes', 'Aggiunto 1 movimento nuovo');
+    let rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.amount, r.selected]), [
+      ['Panificio', '-4,80 €', true], ['Libreria', '-18,45 €', true], ['Bonifico', '+250,00 €', false],
+      ['Trattoria', '-32,00 €', true], ['Edicola', '-2,00 €', true], ['Ottica', '-45,00 €', true]
+    ]);
+    assert.ok(rowBy(rows, 'Panificio').meta.includes('Apple Pay'), rowBy(rows, 'Panificio').meta);
+    assert.ok(rowBy(rows, 'Libreria').meta.includes('Online'));
+    const bon = rowBy(rows, 'Bonifico');
+    assert.ok(bon.info.includes('Possibile giroconto') && bon.info.includes('È un giroconto da MPS Conto?'), bon.info);
+    await expectText(A.page, '#imp-count', '5 di 6 selezionati · Totale ' + eur(-10225));
+    await expectText(A.page, '#imp-pend', '1 possibile giroconto da confermare');
+    // correzione di un importo (tastiera con la virgola)
+    const pan = rowBy(rows, 'Panificio');
+    await A.page.click('#imp-row-' + pan.key + ' .imp-editbtn');
+    await A.page.waitForSelector('#imp-a-' + pan.key);
+    assert.equal(await A.page.getAttribute('#imp-a-' + pan.key, 'inputmode'), 'decimal');
+    assert.equal(await A.page.inputValue('#imp-a-' + pan.key), '4,80');
+    await A.page.fill('#imp-a-' + pan.key, '4,90');
+    await A.page.locator('#imp-a-' + pan.key).blur();
+    await expectContains(A.page, '#imp-row-' + pan.key + ' .imp-amt', eur(-490));
+    await noOverflow(A.page, 'importa: modifica riga');
+    await a11y(A.page, 'importa: modifica riga');
+    await shot(A.page, 'importa-modifica');
+    await A.page.click('#imp-row-' + pan.key + ' .imp-done');
+    // esclusione di una riga e conferma del giroconto con un tocco
+    await A.page.uncheck('#imp-ck-' + rowBy(rows, 'Edicola').key);
+    await A.page.click('#imp-row-' + bon.key + ' [data-f="' + bon.key + ':yes"]');
+    rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => r.selected), [true, true, true, true, false, true]);
+    assert.ok(rowBy(rows, 'Bonifico').meta.includes('Giroconto da MPS Conto'), rowBy(rows, 'Bonifico').meta);
+    await expectText(A.page, '#imp-count', '5 di 6 selezionati · Totale ' + norm(Money.format(-490 - 1845 + 25000 - 3200 - 4500, { plus: true })));
+    await expectText(A.page, '#imp-pend', '');
+    await expectText(A.page, '#imp-save', 'Aggiungi 5 movimenti');
+    await noOverflow(A.page, 'importa: controllo');
+    await a11y(A.page, 'importa: controllo');
+    await shot(A.page, 'importa-controllo');
+    const t0 = Date.now();
+    await A.page.click('#imp-save');
+    await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
+    await expectText(A.page, '#toast span', '5 movimenti aggiunti su Buddybank');
+    // Firestore: movimenti di Alessandro sulla sua carta, categorie suggerite, giroconto MPS -> Buddybank
+    let all = [];
+    await waitFor(async () => { all = await txs(); return all.length === txBefore + 5; }, 'cinque movimenti nuovi su Firestore');
+    const mine = all.filter(t => t.cardId === ids.buddy || t.toCardId === ids.buddy);
+    const by = start => { const t = mine.find(x => (x.note || '').startsWith(start)); assert.ok(t, 'movimento «' + start + '» non salvato'); return t; };
+    const exp = [['Panificio', 490, d0, 'alimentari'], ['Libreria', 1845, d0, 'svago'], ['Trattoria', 3200, d1, 'ristoranti'], ['Ottica', 4500, d3, 'salute']];
+    for (const [start, cents, date, cat] of exp) {
+      const t = by(start);
+      assert.deepEqual([t.type, t.amountCents, t.date, t.categoryId, t.cardId, t.createdBy], ['expense', cents, date, cat, ids.buddy, U.ale.uid], start);
+    }
+    assert.match(by('Panificio').note, / · Apple Pay$/);
+    const g = mine.find(x => x.type === 'transfer');
+    assert.deepEqual([g.amountCents, g.date, g.fromCardId, g.toCardId, g.createdBy], [25000, d1, ids.mps, ids.buddy, U.ale.uid]);
+    assert.ok(!all.some(t => (t.note || '').startsWith('Edicola')), 'la riga esclusa non va salvata');
+    // Home di Alessandro (carta Buddybank) e Insight di Giulia, in tempo reale
+    await expectContains(A.page, '#home-txs-sub', 'Buddybank');
+    await expectContains(A.page, '#home-txs', 'Panificio');
+    await G.page.click('#nav-insight');
+    await expectContains(G.page, '#ins-list', 'Panificio', true, 20000);
+    latency.push(['importazione da screenshot (A → G)', Date.now() - t0]);
+  });
+
+  await step('Importa da screenshot (MPS): giroconto già registrato da Buddybank, “Disposizione” declassata a spesa, entrata da confermare', async () => {
+    const txBefore = (await txs()).length;
+    await importShot(A.page, fake.files.mps);
+    await expectText(A.page, '#imp-found', 'Ho trovato 5 movimenti', 60000);
+    await expectContains(A.page, '#imp-card', 'MPS Conto');
+    let rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.amount, r.selected]), [
+      ['Disposizione', '-250,00 €', false], ['Pagam.', '-42,10 €', true], ['Disposizione', '-120,00 €', false],
+      ['Bonifico', '+1.500,00 €', false], ['Pagam.', '-18,60 €', true]
+    ]);
+    assert.ok(rows[0].info.includes('Già registrato come giroconto'), rows[0].info);
+    assert.ok(rows[2].info.includes('È un giroconto verso Buddybank?'), rows[2].info);
+    assert.ok(rows[3].info.includes('In entrata'), rows[3].info);
+    assert.ok(rows[1].meta.startsWith(Dates.rel(d1, today)), rows[1].meta);
+    await A.page.click('#imp-row-' + rows[2].key + ' [data-f="' + rows[2].key + ':no"]');
+    rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => r.selected), [false, true, true, false, true]);
+    await expectText(A.page, '#imp-count', '3 di 5 selezionati · Totale ' + eur(-4210 - 12000 - 1860));
+    await noOverflow(A.page, 'importa: MPS');
+    await a11y(A.page, 'importa: MPS');
+    await shot(A.page, 'importa-mps');
+    await A.page.click('#imp-save');
+    await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
+    await expectText(A.page, '#toast span', '3 movimenti aggiunti su MPS Conto');
+    let all = [];
+    await waitFor(async () => { all = await txs(); return all.length === txBefore + 3; }, 'tre movimenti nuovi su Firestore');
+    const disp = all.find(t => t.cardId === ids.mps && t.amountCents === 12000);
+    assert.ok(disp && disp.type === 'expense' && disp.date === d2 && disp.categoryId === 'altro' && disp.note === 'Disposizione Impartita Tra…', JSON.stringify(disp));
+    assert.equal(all.filter(t => t.type === 'transfer' && t.amountCents === 25000).length, 1, 'il giroconto non va contato due volte');
+    assert.ok(!all.some(t => t.amountCents === 150000), 'l’entrata non selezionata non va salvata');
+    await expectContains(A.page, '#home-txs-sub', 'MPS Conto');
+    await expectContains(A.page, '#home-txs', 'Pagam. Mastercard/Maestro');
+  });
+
+  await step('Importa di nuovo lo stesso screenshot: “Già inserita” fuori dalla selezione (anche con l’importo corretto a mano)', async () => {
+    const txBefore = (await txs()).length;
+    await importShot(A.page, fake.files.buddy1);
+    await expectText(A.page, '#imp-found', 'Ho trovato 5 movimenti', 60000);
+    const rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.selected]), [['Panificio', false], ['Libreria', false], ['Bonifico', false], ['Trattoria', false], ['Edicola', true]]);
+    assert.ok(rowBy(rows, 'Panificio').info.includes('Forse già inserita con un altro importo (' + eur(490) + ')'), rowBy(rows, 'Panificio').info);
+    assert.ok(rowBy(rows, 'Libreria').info.includes('Già inserita'));
+    assert.ok(rowBy(rows, 'Bonifico').info.includes('Già registrato come giroconto'));
+    await expectContains(A.page, '#imp-notes', '3 movimenti risultano già inseriti');
+    await expectText(A.page, '#imp-count', '1 di 5 selezionato · Totale ' + eur(-200));
+    await shot(A.page, 'importa-gia-inserite');
+    // chiudere con movimenti selezionati chiede conferma
+    await A.page.click('#imp-close');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await expectText(A.page, '#alert-title', 'Uscire senza aggiungere?');
+    await A.page.click('#dlg-alert .btn-primary');
+    await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
+    await sleep(800);
+    assert.equal((await txs()).length, txBefore, 'nessun movimento salvato');
+  });
+
+  await step('Importa da screenshot senza rete: il lettore di testo funziona dalla cache del telefono', async () => {
+    const info = await A.page.evaluate(async () => {
+      const keys = await caches.keys();
+      const ocr = keys.find(k => k.startsWith('bdc-ocr-'));
+      const files = ocr ? (await (await caches.open(ocr)).keys()).map(r => r.url.split('/').pop()) : [];
+      return { keys, files };
+    });
+    assert.equal(info.keys.filter(k => /^bdc-shell-/.test(k)).length, 1, JSON.stringify(info));
+    for (const f of ['worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'ita.traineddata.gz']) assert.ok(info.files.includes(f), f + ' non in cache: ' + JSON.stringify(info));
+    setPhase('offline');
+    await A.context.setOffline(true);
+    await A.page.reload();
+    await A.page.waitForSelector('#home-total', { timeout: 30000 });
+    await splashGone(A.page);
+    await importShot(A.page, fake.files.buddy2);
+    await expectText(A.page, '#imp-found', 'Ho trovato 3 movimenti', 60000);
+    const rows = await importRows(A.page);
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.selected]), [['Trattoria', false], ['Edicola', true], ['Ottica', false]]);
+    await A.page.click('#imp-close');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await A.page.click('#dlg-alert .btn-primary');
+    await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
+    await A.context.setOffline(false);
+    setPhase('dopo-offline-importa');
   });
 
   await step('Console senza errori e nessuna richiesta fuori da 127.0.0.1', async () => {

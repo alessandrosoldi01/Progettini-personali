@@ -12,6 +12,8 @@ import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
 
+let importView = null; // modulo dell'importazione da screenshot, caricato al primo uso
+
 export const Home = {
   render() {
     const s = App.state, me = s.me, person = Calc.person(me), today = App.today(), cy = App.cy();
@@ -45,6 +47,7 @@ export const Home = {
       h('button', { class: 'btn btn-lg f1', type: 'button', id: 'btn-add-income', 'data-fk': 'add-income', onclick: e => Entry.open({ mode: 'income', cardId: sel(), trigger: e.currentTarget }) }, 'Ricarica')));
     view.append(h('div', { class: 'pills' },
       h('button', { class: 'pill', type: 'button', id: 'btn-transfer', 'data-fk': 'transfer', onclick: e => Entry.open({ mode: 'transfer', fromId: sel(), trigger: e.currentTarget }) }, icon('swap', 18), 'Giroconto'),
+      h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', 18), 'Importa da screenshot'),
       h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', 18), 'Gestisci carte'),
       cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', 18), 'Riordina') : null));
     // ricorrenti da confermare (solo quelle sulle proprie carte)
@@ -124,6 +127,16 @@ export const Home = {
           h('span', { class: 'txs' }, v.sub + (ro ? ' · di' + NBSP + Calc.personName(Calc.txAuthor(s, t)) : ''))),
         h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount));
     }));
+  },
+  /** Importazione da screenshot: il codice (e il lettore di testo) si scarica solo adesso, la prima volta. */
+  openImport(trigger) {
+    if (trigger.getAttribute('aria-busy') === 'true') return;
+    trigger.setAttribute('aria-busy', 'true');
+    importView = importView || import('./import.js');
+    importView.then(m => m.ImportView.open(trigger), () => {
+      importView = null;
+      Toast.error('Non riesco ad aprire l’importazione: controlla la connessione e riprova.');
+    }).finally(() => trigger.removeAttribute('aria-busy'));
   },
   seeAll() {
     App.filters = Object.assign(Calc.defaultFilters(), { cardId: App.sel, period: 'all' });

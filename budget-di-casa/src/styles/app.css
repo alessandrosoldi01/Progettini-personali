@@ -530,3 +530,82 @@ input[type="date"].inp::-webkit-date-and-time-value{text-align:left;margin:0}
 .dnote.warnnote svg{color:var(--warn)}
 .cyc-h{margin:18px 4px 8px}
 .gitem .warnv{color:var(--warn);display:inline-flex}
+/* ---------- Importa da screenshot ---------- */
+.imp-hero{width:60px;height:60px;border-radius:20px;background:var(--chip);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;margin-top:14px;flex:none}
+.imp-hero.warn{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-border)}
+.imp-lead{margin-top:14px}
+.imp-tips{list-style:none;margin:18px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.imp-tips li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45;padding:12px 14px;border-radius:16px;background:var(--row);border:1px solid var(--rb)}
+.imp-tips svg{color:var(--accent-ink);margin-top:2px}
+.imp-first{margin:12px 4px 0}
+/* i campi messi a fuoco (o fatti scorrere in vista) non finiscono sotto la barra fissa in basso */
+#dlg-import .full-in{scroll-padding-bottom:190px}
+.imp-foot{position:sticky;bottom:0;z-index:2;margin-top:auto;padding:22px 0 calc(var(--sab) + 18px);background:linear-gradient(to top,var(--bg-solid) calc(100% - 16px),transparent);display:flex;flex-direction:column;gap:8px}
+.imp-file{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+.imp-file:focus-visible + .imp-pick{outline:2.5px solid var(--focus);outline-offset:2px}
+.imp-pick{cursor:pointer;-webkit-user-select:none;user-select:none}
+.imp-reading{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:24px 8px calc(var(--sab) + 48px)}
+.imp-spin{width:38px;height:38px;border-width:3px;color:var(--accent-ink)}
+.imp-rtext{margin:0;font-size:17px;font-weight:600;line-height:1.4;min-height:24px;outline:none}
+.imp-track{width:100%;max-width:300px;margin-top:0}
+.imp-cancel{min-width:150px}
+.imp-err{display:flex;flex-direction:column;align-items:flex-start}
+.imp-err .imp-h{margin-top:16px}
+.imp-h{margin:0;font-size:22px;font-weight:700;letter-spacing:-.3px;line-height:1.25;outline:none}
+.imp-sum{margin-top:6px}
+.imp-sub{margin:4px 0 0;font-size:14px;color:var(--muted);line-height:1.4}
+.imp-cardrow{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.imp-cardl{font-size:14px;font-weight:600;color:var(--muted)}
+.imp-notes{display:flex;flex-direction:column}
+.imp-notes .dnote{margin-top:10px}
+.imp-list{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.imp-row{border-radius:var(--rrad);background:var(--row);border:1px solid var(--rb);padding:4px 12px 10px 2px}
+.imp-row.warn{background:var(--warn-bg);border-color:var(--warn-border)}
+.imp-row.off{background:transparent;border-style:dashed}
+.imp-row.bad{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--danger)}
+.imp-head{display:flex;align-items:flex-start;gap:4px}
+.imp-ck{position:relative;flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.imp-ckin{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.imp-box{width:24px;height:24px;border-radius:8px;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;color:transparent;transition:background .15s,border-color .15s}
+.imp-ckin:checked + .imp-box{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.imp-ckin:focus-visible + .imp-box{outline:2.5px solid var(--focus);outline-offset:3px}
+.imp-txt{flex:1;min-width:0;padding-top:11px}
+.imp-desc{display:block;font-size:15px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.imp-meta{display:block;font-size:13px;color:var(--muted);line-height:1.35;margin-top:2px}
+.imp-amt{flex:none;padding-top:11px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.imp-amt.pos{color:var(--accent-ink)}
+.imp-amt.neutral{color:var(--muted)}
+.imp-info{display:flex;flex-direction:column;gap:8px;margin:6px 0 0 46px}
+.imp-badges{display:flex;flex-wrap:wrap;gap:6px}
+.imp-b{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;line-height:1.3;border-radius:10px;padding:4px 9px;border:1px solid transparent}
+.imp-b.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.imp-b.dup{color:var(--text);background:var(--row-strong);border-color:var(--rb)}
+.imp-b.in,.imp-b.xfer{color:var(--accent-ink);background:var(--chip)}
+.imp-msg{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
+.imp-msg.warn{color:var(--warn);font-weight:600}
+.imp-msg.err{color:var(--danger);font-weight:600}
+.imp-q{padding:10px 12px;border-radius:14px;background:var(--row-strong);border:1px solid var(--rb)}
+.imp-qt{margin:0;font-size:14px;font-weight:600;line-height:1.45;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.imp-qb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.imp-qb .btn{flex:1 1 auto;font-size:15px;padding:0 12px}
+.imp-tools{display:flex;align-items:center;gap:6px;margin:8px 0 0 46px}
+.imp-selw{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.imp-pre{font-size:13px;font-weight:600;color:var(--muted);flex:none}
+.imp-selbox{flex:1;min-width:0}
+.imp-sel{height:44px;padding-left:12px;text-overflow:ellipsis}
+.selw .imp-sel + svg{top:14px}
+.imp-editbtn{flex:none;margin-right:-6px}
+.imp-edit{margin:4px 0 0 12px}
+.imp-edit .field{margin-top:12px}
+.imp-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:10px}
+.imp-grid .field{min-width:0}
+.imp-amtin{text-align:right}
+.imp-seg button{font-size:14px;padding:0 4px}
+.imp-preview{margin:10px 0 0;overflow-wrap:anywhere}
+.imp-done{margin-top:12px}
+.imp-more{display:flex;flex-direction:column;margin-top:14px}
+.imp-count{margin:0;font-size:14px;font-weight:600;line-height:1.4;text-align:center;min-height:20px}
+.imp-pend{margin:0;font-size:13px;font-weight:600;color:var(--warn);text-align:center}
+.imp-pend:empty{display:none}
+.imp-ferr{font-size:14px;font-weight:600;line-height:1.4;color:var(--danger);text-align:center}
+@media (forced-colors:active){.imp-ckin:checked + .imp-box{background:Highlight;border-color:Highlight;color:HighlightText}.imp-row.warn,.imp-row.bad{border-style:double}}

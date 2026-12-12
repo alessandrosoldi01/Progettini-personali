@@ -1,16 +1,25 @@
-/* Service worker di Budget di Casa (generato da scripts/build.mjs: VERSION e ASSETS vengono sostituiti).
+/* Service worker di Budget di Casa (generato da scripts/build.mjs: VERSION e le liste dei file vengono sostituiti).
    - Guscio dell'app in cache, versionato: ogni build ha la sua cache e le vecchie vengono cancellate.
    - Pagina (navigazione): prima la rete (sempre l'ultima versione), la copia in cache se si è offline.
    - File con l'hash nel nome, icone e manifest: dalla cache.
+   - Codice caricato su richiesta (es. importazione da screenshot): in cache al primo uso, con il guscio.
+   - Lettore di testo (OCR, alcuni MB): in cache al primo uso, in una cache a parte che dipende solo dai
+     suoi file, così resta valida anche quando si aggiorna l'app.
    - Tutto il resto (Firebase, emulatori, altre origini) non passa da qui: i dati li gestisce Firestore. */
 const VERSION = '__VERSION__';
 const CACHE = 'bdc-shell-' + VERSION;
 const ASSETS = __ASSETS__;
+const LAZY = __LAZY__;
+const OCR_CACHE = 'bdc-ocr-' + '__OCR_VERSION__';
+const OCR_ASSETS = __OCR_ASSETS__;
 const NAV_TIMEOUT_MS = 4000;
 
 const scopeUrl = new URL(self.registration.scope);
 const indexUrl = new URL('index.html', scopeUrl).href;
-const assetUrls = new Set(ASSETS.map(a => new URL(a, scopeUrl).href));
+const toUrls = list => new Set(list.map(a => new URL(a, scopeUrl).href));
+const assetUrls = toUrls(ASSETS);
+const lazyUrls = toUrls(LAZY);
+const ocrUrls = toUrls(OCR_ASSETS);
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -21,9 +30,10 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
+  const old = k => (k.startsWith('bdc-shell-') && k !== CACHE) || (k.startsWith('bdc-ocr-') && k !== OCR_CACHE);
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('bdc-shell-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(old).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,6 +53,19 @@ async function fromNetworkFirst(request) {
   return cached || res || Response.error();
 }
 
+/** Dalla cache se c'è, altrimenti dalla rete salvando una copia (file con nome versionato: non cambiano mai). */
+async function cacheOnDemand(event, cacheName, url) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(url);
+  if (hit) return hit;
+  const res = await fetch(event.request);
+  if (res && res.ok && res.status === 200) {
+    // la copia si salva mentre la risposta arriva già a chi l'ha chiesta (memoria piena: si riscarica la prossima volta)
+    event.waitUntil(cache.put(url, res.clone()).catch(() => {}));
+  }
+  return res;
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -52,5 +75,9 @@ self.addEventListener('fetch', event => {
   url.search = ''; url.hash = '';
   if (assetUrls.has(url.href)) {
     event.respondWith(caches.match(url.href, { cacheName: CACHE }).then(hit => hit || fetch(req)));
+  } else if (lazyUrls.has(url.href)) {
+    event.respondWith(cacheOnDemand(event, CACHE, url.href));
+  } else if (ocrUrls.has(url.href)) {
+    event.respondWith(cacheOnDemand(event, OCR_CACHE, url.href));
   }
 });

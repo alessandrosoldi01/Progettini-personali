@@ -1,7 +1,8 @@
 # Budget di Casa
 
 App per iPhone (PWA) per il budget familiare di Alessandro e Giulia: carte con saldo calcolato, spese,
-ricariche, giroconti, budget mensile, spese ricorrenti e Insight con grafici. I dati stanno su Firebase
+ricariche, giroconti, budget mensile, spese ricorrenti, Insight con grafici e importazione dei movimenti
+dagli screenshot dell'app della banca (letti sul telefono). I dati stanno su Firebase
 (Auth + Firestore, piano gratuito Spark) e arrivano sull'altro telefono in pochi secondi; senza rete l'app
 funziona lo stesso e sincronizza da sola al ritorno della connessione.
 
@@ -40,9 +41,9 @@ Servono Node.js 22+; per emulatori e test anche Java 11+ e Playwright con Chromi
 ```sh
 npm ci                # dipendenze esatte (package-lock.json)
 npm run build         # genera ../docs/budget/ (bundle con hash, index.html, sw.js, manifest, icone)
-npm test              # test unitari: importi, date, mese di budget, saldi, statistiche, CSV, modello dati
+npm test              # test unitari: importi, date, mese di budget, saldi, statistiche, CSV, modello dati, import
 npm run test:rules    # regole Firestore sull'emulatore (uid di prova al posto dei segnaposto)
-npm run test:e2e      # Playwright sull'app buildata + emulatori: due telefoni, tempo reale, offline, PWA
+npm run test:e2e      # Playwright sull'app buildata + emulatori: due telefoni, tempo reale, offline, PWA, import
 npm run test:all      # tutto quanto sopra
 npm run emulators     # solo gli emulatori (Auth 9099, Firestore 8080, progetto fittizio demo-budget-di-casa)
 npm run serve         # server locale come GitHub Pages: http://127.0.0.1:5173/Progettini-personali/budget/
@@ -56,21 +57,93 @@ Gli screenshot dell'E2E finiscono in `$E2E_SHOTS` (predefinito: cartella tempora
 Per provare l'app a mano con gli emulatori: `npm run emulators`, poi `npm run serve` e apri
 `http://127.0.0.1:5173/Progettini-personali/budget/?emulator=1` (gli utenti vanno creati nell'emulatore Auth).
 
+## Importa da screenshot
+
+Home → **Importa da screenshot** → scegli uno o più screenshot dell'elenco movimenti (pensato per MPS e
+Buddybank). L'app legge il testo sul telefono, propone i movimenti in una lista da controllare e li aggiunge
+solo quando tocchi "Aggiungi N movimenti".
+
+Come funziona:
+
+- **Lettura (OCR).** [Tesseract.js](https://github.com/naptha/tesseract.js) 7 con la lingua italiana
+  (`@tesseract.js-data/ita`, modello "best_int"), in un web worker. Le immagini si leggono così come sono:
+  ingrandirle o passarle in bianco e nero peggiorava i risultati (provato); si ingrandiscono solo quelle
+  piccole. Due motori WebAssembly: con SIMD (iOS 16.4+, più veloce) e senza, per gli iPhone più vecchi.
+- **Righe → movimenti** (`src/core/ocr-parse.js`, funzioni pure e testate): ricostruisce le righe dalle
+  posizioni delle parole e tollera gli errori tipici dell'OCR (virgola persa, "_" o "—" al posto del meno,
+  "o" al posto dello 0, centesimi scritti piccoli, icone lette come lettere). Date `gg/mm/aaaa` sotto il
+  movimento (MPS) oppure intestazioni "11 Dicembre" senza anno (Buddybank: anno più recente non futuro,
+  anche a cavallo di gennaio). Le righe col metodo ("Apple Pay - Pagamento Nfc", "Pagamento E-Commerce")
+  diventano la nota ("Apple Pay", "Online"); "Da contabilizzare"/"in attesa" si ignora e il movimento si
+  importa normalmente. Importi, date o segni incerti sono segnalati sulla riga ("Controlla l'importo").
+- **Carta.** Riconosciuto l'elenco (MPS o Buddybank), si propone la tua carta con "MPS" o "Buddy" nel nome,
+  altrimenti l'ultima scelta per quell'elenco (preferenza del telefono). Più screenshot dello stesso elenco
+  si uniscono: le parti che si sovrappongono contano una volta sola.
+- **Controllo** (`src/core/import-review.js`, `src/views/import.js`): per ogni riga si possono cambiare
+  data, descrizione, importo, categoria, tipo (spesa, ricarica, giroconto) e nota. La categoria è suggerita
+  dai movimenti già registrati con lo stesso negozio (poi da parole chiave, poi "Altro"), senza servizi
+  esterni. Sono fuori dalla selezione, ma si possono includere: le entrate, le righe "Già inserita" (stessa
+  carta, data e importo, descrizione simile) e "Forse già inserita" (es. stesso negozio e giorno con
+  l'importo corretto a mano).
+- **Giroconti.** "Disposizione impartita…" e simili sono un "Possibile giroconto" verso l'altra carta
+  (la Buddy per l'MPS e viceversa), fuori dalla selezione finché non rispondi: "Sì, è un giroconto" lo
+  include come giroconto (modello e regole di sempre), "No, è una spesa" come spesa. Un giroconto già
+  registrato dall'altra parte (stesso importo, entro 3 giorni) risulta "Già registrato come giroconto",
+  così non si conta due volte; se sull'altra carta c'è una ricarica/spesa dello stesso importo, la riga lo
+  segnala.
+- **Salvataggio.** Un solo `writeBatch` (diviso in blocchi se si superano i 500 documenti), con
+  `settings/ledger` aggiornato nello stesso batch se ci sono date più vecchie della finestra in diretta.
+  `createdBy` è l'utente collegato e la carta è sempre una delle sue. Nella nota finisce "descrizione ·
+  nota" (max 80 caratteri, eventuali numeri di carta o IBAN tolti). Nessun cambio a regole Firestore e
+  modello dati.
+
+Privacy e costi:
+
+- Gli screenshot restano in memoria il tempo della lettura: non vengono inviati né salvati (né su Firebase
+  né nelle cache del telefono). Nessuna API esterna, tutto gratis.
+- Worker, motori e dati della lingua stanno nell'app (`docs/budget/ocr/<hash>/`) e si scaricano solo al
+  primo uso: circa 3 MB compressi (motore 3,9 MB, 1,5 MB compresso; lingua 1,6 MB). Il service worker li
+  tiene in una cache a parte (`bdc-ocr-<hash>`) che resta valida tra un aggiornamento e l'altro finché non
+  cambiano: dopo la prima volta l'importazione funziona anche offline.
+- L'avvio dell'app non si appesantisce: schermata di importazione e libreria (circa 60 KB) sono un file
+  separato, caricato quando la si apre.
+
+Limiti:
+
+- L'OCR può sbagliare: controlla sempre importi e date evidenziati prima di salvare. Funziona meglio con
+  screenshot interi, non ritagliati né ingranditi. Le descrizioni troncate dalla banca ("…") restano tali.
+- Un elenco alla volta: gli screenshot di un'altra app vengono lasciati da parte.
+- Unione: due movimenti identici (stessa data, importo e descrizione) restano due solo se compaiono insieme
+  in almeno uno screenshot; se ognuno sta in uno screenshot diverso ne resta uno (controlla il numero).
+- Per i movimenti più vecchi della finestra in diretta il controllo dei doppioni scarica lo storico.
+- Nessun "Annulla" dopo il salvataggio (come nel resto dell'app): un movimento sbagliato si tocca in Home o
+  in Insight e si elimina.
+
+Altre banche: un elenco impaginato come quello di MPS (data sotto ogni movimento) o di Buddybank
+(intestazioni per giorno) si legge già, ma viene preso per quello dei due a cui somiglia: controlla la
+carta proposta. Per riconoscerlo a parte: parole tipiche in `detectFormat` (`ocr-parse.js`), il nome in
+`FORMAT_NAME` (`views/import.js`) e la parola nel nome della carta in `ImportReview.formatOfCard`. Per
+un'impaginazione diversa servono regole nuove in `classifyLine`/`parseLines`: aggiungi prima un test in
+`test/unit/import.test.mjs` con righe inventate (mai screenshot o dati veri: il repository è pubblico).
+
 ## Come è fatta
 
 - `src/core/` — logica pura e testata: importi interi in centesimi (`money.js`), date `YYYY-MM-DD` nel fuso
   Europe/Rome (`dates.js`), "mese di budget" che parte il giorno N, con eventuali mesi personalizzati
   (`cycle.js`: dal 27 dic al 26 gen = "Gennaio"), saldi e statistiche (`calc.js`), CSV per Excel/Numbers
-  (`csv.js`), validazione dei documenti letti da Firestore (`model.js`).
+  (`csv.js`), validazione dei documenti letti da Firestore (`model.js`), lettura degli screenshot e righe da
+  controllare (`ocr-parse.js`, `import-review.js`, `batch.js`: vedi "Importa da screenshot").
 - `src/data/` — `firebase.js` (Auth con persistenza locale, Firestore con cache persistente multi-scheda),
   `repo.js` (l'unico modulo che legge/scrive il database), `store.js` (snapshot in tempo reale → stato
   dell'interfaccia, stato di sincronizzazione), `actions.js` (operazioni dell'utente e messaggi d'errore).
 - `src/views/` e `src/ui/` — interfaccia (stessa grafica del prototipo approvato), DOM solo via
   `textContent`/attributi, niente stili inline (CSP), dialoghi nativi accessibili.
+- `src/ocr/engine.js` — lettore di testo (Tesseract.js) caricato solo quando si importa uno screenshot.
 - `src/sw.js` — service worker: guscio dell'app in cache versionata, pagina "prima la rete", vecchie cache
-  cancellate a ogni nuova versione. I dati non passano dal service worker: li gestisce Firestore offline.
-- Nessuna dipendenza da CDN o servizi di terzi: il Firebase JS SDK è nel bundle. La CSP permette solo
-  l'origine dell'app e i tre host di Firebase usati (Firestore, Identity Toolkit, Secure Token).
+  cancellate a ogni nuova versione; i file dell'importazione e dell'OCR si salvano solo al primo uso. I dati
+  non passano dal service worker: li gestisce Firestore offline.
+- Nessuna dipendenza da CDN o servizi di terzi: il Firebase JS SDK e l'OCR sono serviti dall'app. La CSP
+  permette solo l'origine dell'app e i tre host di Firebase usati (Firestore, Identity Toolkit, Secure Token).
 
 ### Dati su Firestore (collezioni di primo livello)
 
@@ -138,6 +211,5 @@ la loro data: cambia solo il mese in cui contano (totali, budget, confronti, gra
   dall'app, non dalle regole.
 - In Insight si arriva al massimo al mese prossimo: un mese più lontano si personalizza quando diventa il
   mese prossimo (o dopo, anche quando è già passato).
-- Import da estratto conto (OCR) non incluso: la struttura (`core/` + `repo.js`) è pronta per aggiungerlo.
-- Bundle JavaScript di circa 850 KB (circa 245 KB compressi), quasi tutto SDK Firebase; resta in cache dopo
-  la prima apertura.
+- Bundle JavaScript di avvio di circa 860 KB (circa 250 KB compressi), quasi tutto SDK Firebase; resta in
+  cache dopo la prima apertura. L'importazione da screenshot si scarica a parte, solo quando serve.
