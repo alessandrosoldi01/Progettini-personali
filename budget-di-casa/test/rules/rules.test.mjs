@@ -57,6 +57,8 @@ test('carte: ognuno crea, modifica ed elimina solo le proprie', async () => {
   await assertFails(setDoc(doc(a, 'cards/n2'), card(G, 'giu')));
   await assertSucceeds(updateDoc(doc(a, 'cards/ca'), { name: 'Nuovo nome', archived: true }));
   await assertFails(updateDoc(doc(a, 'cards/cg'), { name: 'Non mia' }));
+  await assertSucceeds(updateDoc(doc(a, 'cards/ca'), { order: 1 })); // riordino delle proprie carte
+  await assertFails(updateDoc(doc(a, 'cards/cg'), { order: 0 })); // non si riordinano le carte dell'altro
   await assertFails(updateDoc(doc(a, 'cards/ca'), { ownerUid: G })); // non si regala una carta
   await assertFails(deleteDoc(doc(a, 'cards/cg')));
   await assertSucceeds(deleteDoc(doc(a, 'cards/n1')));

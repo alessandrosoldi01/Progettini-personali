@@ -37,8 +37,14 @@ export const Model = {
       name, style: CARD_STYLE_IDS.includes(d.style) ? d.style : 'aurora', last4,
       initialCents: Model.cents(d.initialCents) ?? 0,
       archived: d.archived === true,
+      order: Number.isFinite(d.order) ? d.order : null,
       createdAt: Model.millis(d.createdAt)
     };
+  },
+  /** Ordine di visualizzazione delle carte: prima quelle ordinate a mano (0, 1, 2…), poi le altre per data di creazione. */
+  cardCompare(a, b) {
+    const key = c => (Number.isFinite(c.order) ? c.order : (c.createdAt || Number.MAX_SAFE_INTEGER));
+    return (key(a) - key(b)) || ((a.createdAt || 0) - (b.createdAt || 0)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   },
 
   tx(id, d, profiles) {
@@ -156,7 +162,7 @@ export const Model = {
     return Model.changed(original, next, keys);
   },
   cardDoc(card, uid, personId) {
-    return { ownerUid: uid, ownerId: personId, name: Model.str(card.name, 40), style: card.style, last4: card.last4 || '', initialCents: card.initialCents, archived: !!card.archived };
+    return { ownerUid: uid, ownerId: personId, name: Model.str(card.name, 40), style: card.style, last4: card.last4 || '', initialCents: card.initialCents, archived: !!card.archived, ...(Number.isFinite(card.order) ? { order: card.order } : {}) };
   },
   categoryDoc(cat) {
     return { name: Model.str(cat.name, 30), icon: cat.icon, kind: cat.kind, archived: !!cat.archived, order: Number.isFinite(cat.order) ? cat.order : 1000 };

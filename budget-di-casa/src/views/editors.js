@@ -104,6 +104,47 @@ export const Editors = {
     name.focus({ preventScroll: true });
   },
 
+  /* ---------------- Riordino delle proprie carte (frecce: accessibile, niente trascinamento) ---------------- */
+  reorder(trigger) {
+    const d = sheet(), close = () => Modal.close(d);
+    let list = Calc.myCards(App.state).slice();
+    const startIds = list.map(c => c.id).join('|');
+    const ol = h('ol', { class: 'ordlist', id: 'ord-list' });
+    const live = h('div', { class: 'sr-only', id: 'ord-live', 'aria-live': 'polite' });
+    const move = (i, dir) => {
+      const j = i + dir;
+      if (j < 0 || j >= list.length) return;
+      const c = list[i]; list[i] = list[j]; list[j] = c;
+      draw(c.id, dir);
+      live.textContent = c.name + ' spostata in posizione ' + (j + 1) + ' di ' + list.length;
+    };
+    const draw = (focusId, dir) => {
+      ol.replaceChildren(...list.map((c, i) => h('li', { class: 'ordrow', 'data-card': c.id },
+        h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'ordtxt' }, h('span', { class: 'ordn' }, c.name), c.last4 ? h('span', { class: 'ords' }, '•••• ' + c.last4) : null),
+        h('button', { class: 'ordbtn', type: 'button', 'data-dir': 'up', 'aria-label': 'Sposta ' + c.name + ' più in alto', disabled: i === 0, onclick: () => move(i, -1) }, icon('up', 20, 2.2)),
+        h('button', { class: 'ordbtn', type: 'button', 'data-dir': 'down', 'aria-label': 'Sposta ' + c.name + ' più in basso', disabled: i === list.length - 1, onclick: () => move(i, 1) }, icon('down', 20, 2.2)))));
+      if (focusId) {
+        const row = ol.querySelector('[data-card="' + CSS.escape(focusId) + '"]');
+        const want = row && row.querySelector('[data-dir="' + (dir < 0 ? 'up' : 'down') + '"]');
+        const btn = want && !want.disabled ? want : row && row.querySelector('.ordbtn:not([disabled])');
+        if (btn) btn.focus({ preventScroll: true });
+      }
+    };
+    const save = () => {
+      close();
+      if (list.map(c => c.id).join('|') === startIds) { Toast.show('Nessuna modifica da salvare', { icon: 'info' }); return; }
+      Toast.show(ctx.actions.reorderCards(list.map(c => c.id)) ? 'Ordine delle carte aggiornato' : 'Nessuna modifica da salvare', { icon: 'check' });
+    };
+    draw();
+    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader('Riordina le carte', 'sheet-title', close),
+      h('p', { class: 'lead' }, 'Usa le frecce per scegliere l’ordine in cui vedi le tue carte nella Home. Vale solo per le tue carte.'),
+      ol, live,
+      h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'ord-save', onclick: save }, 'Salva ordine'))));
+    Modal.open(d, trigger);
+    const first = ol.querySelector('.ordbtn:not([disabled])'); if (first) first.focus({ preventScroll: true });
+  },
+
   /* ---------------- Categoria (condivisa) ---------------- */
   category(cat, trigger) {
     const s = App.state, d = sheet(), c = cat;

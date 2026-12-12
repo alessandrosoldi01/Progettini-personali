@@ -90,6 +90,12 @@ export function createRepo(db) {
     newCardId() { return doc(col(COL.cards)).id; },
     createCard(id, data) { return setDoc(ref(COL.cards, id), Object.assign({}, data, { createdAt: now(), updatedAt: now() })); },
     updateCard(id, patch) { return updateDoc(ref(COL.cards, id), Object.assign({}, patch, { updatedAt: now() })); },
+    /** Salva l'ordine delle carte dell'utente: un solo batch, solo i documenti che cambiano posizione. */
+    reorderCards(patches) {
+      const b = writeBatch(db);
+      for (const p of patches) b.update(ref(COL.cards, p.id), { order: p.order, updatedAt: now() });
+      return b.commit();
+    },
 
     /* ---------------- Categorie ---------------- */
     newCategoryId() { return doc(col(COL.categories)).id; },

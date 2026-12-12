@@ -3,9 +3,9 @@
    - Pagina (navigazione): prima la rete (sempre l'ultima versione), la copia in cache se si è offline.
    - File con l'hash nel nome, icone e manifest: dalla cache.
    - Tutto il resto (Firebase, emulatori, altre origini) non passa da qui: i dati li gestisce Firestore. */
-const VERSION = "1.0.0-57940ff7";
+const VERSION = "1.0.0-4a015203";
 const CACHE = 'bdc-shell-' + VERSION;
-const ASSETS = ["index.html","app.ZSNZBYIS.js","style.BWHNBJ6L.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
+const ASSETS = ["index.html","app.AOJP4IJS.js","style.XYCY6UFE.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
 const NAV_TIMEOUT_MS = 4000;
 
 const scopeUrl = new URL(self.registration.scope);

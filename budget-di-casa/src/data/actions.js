@@ -73,8 +73,20 @@ export function createActions({ repo, store, today, onError }) {
     createCard(fields) {
       const { uid, personId } = me();
       const id = repo.newCardId();
-      track(repo.createCard(id, Model.cardDoc(fields, uid, personId)));
+      // se tutte le mie carte hanno già un ordine scelto a mano, la nuova va in fondo; altrimenti segue la data di creazione
+      const mine = Calc.myCards(st(), true);
+      const order = mine.length && mine.every(c => Number.isFinite(c.order)) ? Math.max(...mine.map(c => c.order)) + 1 : null;
+      track(repo.createCard(id, Model.cardDoc(Object.assign({}, fields, order === null ? {} : { order }), uid, personId)));
       return id;
+    },
+    /** ids = le mie carte attive nell'ordine voluto. Ritorna false se nulla è cambiato. */
+    reorderCards(ids) {
+      const mine = new Map(Calc.myCards(st(), true).map(c => [c.id, c]));
+      const patches = [];
+      ids.forEach((id, i) => { const c = mine.get(id); if (c && c.order !== i) patches.push({ id, order: i }); });
+      if (!patches.length) return false;
+      track(repo.reorderCards(patches));
+      return true;
     },
     updateCard(card, fields) {
       const patch = Model.changed(card, fields, ['name', 'style', 'last4', 'initialCents', 'archived']);

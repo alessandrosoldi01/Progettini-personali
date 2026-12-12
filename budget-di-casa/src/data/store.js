@@ -66,7 +66,7 @@ export function createStore({ repo, storage, today, onlineFn }) {
     state = {
       uid, me: uid ? (profiles[uid] || null) : null,
       profiles, claims: settings.claims,
-      cards: raw.cards.map(d => Model.card(d.id, d.data, profiles)).filter(Boolean).sort(byCreated),
+      cards: raw.cards.map(d => Model.card(d.id, d.data, profiles)).filter(Boolean).sort(Model.cardCompare),
       categories: raw.categories.map(d => Model.category(d.id, d.data)).filter(Boolean)
         .sort((a, b) => a.order - b.order || byCreated(a, b)),
       transactions: live,

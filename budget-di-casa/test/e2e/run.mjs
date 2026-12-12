@@ -317,6 +317,40 @@ try {
     await expectText(G.page, '#family-total', eur(235000));
   });
 
+  await step('Alessandro riordina le proprie carte con le frecce (Home e database), poi ripristina', async () => {
+    const names = () => A.page.locator('#wallet .slide[data-card] .wcard-name').allTextContents();
+    assert.deepEqual(await names(), ['Carta Intesa', 'Revolut']);
+    await A.page.click('#btn-reorder');
+    await A.page.waitForSelector('#dlg-sheet[open] #ord-list');
+    await noOverflow(A.page, 'riordina carte');
+    await a11y(A.page, 'riordina carte');
+    await shot(A.page, 'riordina-carte');
+    assert.equal(await A.page.locator('#ord-list [data-card="' + ids.intesa + '"] [data-dir="up"]').isDisabled(), true, 'la prima non può salire');
+    await A.page.click('#ord-list [data-card="' + ids.revolut + '"] [data-dir="up"]');
+    await expectText(A.page, '#ord-live', 'Revolut spostata in posizione 1 di 2');
+    assert.deepEqual(await A.page.locator('#ord-list .ordn').allTextContents(), ['Revolut', 'Carta Intesa']);
+    await A.page.click('#ord-save');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await expectText(A.page, '#toast span', 'Ordine delle carte aggiornato');
+    await waitFor(async () => (await names()).join() === 'Revolut,Carta Intesa', 'Home con Revolut per prima');
+    await waitFor(async () => {
+      const m = new Map((await E.adminList('cards')).map(d => [d.id, d.data.order]));
+      return m.get(ids.revolut) === 0 && m.get(ids.intesa) === 1;
+    }, 'ordine salvato su Firestore');
+    // ripristina l'ordine originale (i passi successivi partono da Carta Intesa)
+    await A.page.click('#btn-reorder');
+    await A.page.waitForSelector('#dlg-sheet[open] #ord-list');
+    await A.page.click('#ord-list [data-card="' + ids.intesa + '"] [data-dir="up"]');
+    await A.page.click('#ord-save');
+    await A.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await waitFor(async () => (await names()).join() === 'Carta Intesa,Revolut', 'ordine originale ripristinato');
+    // aprire e chiudere senza cambiare nulla non scrive nulla
+    await A.page.click('#btn-reorder');
+    await A.page.waitForSelector('#dlg-sheet[open] #ord-list');
+    await A.page.click('#ord-save');
+    await expectText(A.page, '#toast span', 'Nessuna modifica da salvare');
+  });
+
   await step('Alessandro: spesa di 32,50 € con il tastierino (Giulia la vede in tempo reale)', async () => {
     await A.page.click('#btn-add-expense');
     await A.page.waitForSelector('#dlg-entry[open]');
