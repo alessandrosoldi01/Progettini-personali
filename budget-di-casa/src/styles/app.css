@@ -603,7 +603,8 @@ input[type="date"].inp::-webkit-date-and-time-value{text-align:left;margin:0}
 .imp-seg button{font-size:14px;padding:0 4px}
 .imp-preview{margin:10px 0 0;overflow-wrap:anywhere}
 .imp-done{margin-top:12px}
-.imp-more{display:flex;flex-direction:column;margin-top:14px}
+.imp-more{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.imp-del{display:flex;margin:6px auto 0}
 .imp-count{margin:0;font-size:14px;font-weight:600;line-height:1.4;text-align:center;min-height:20px}
 .imp-pend{margin:0;font-size:13px;font-weight:600;color:var(--warn);text-align:center}
 .imp-pend:empty{display:none}

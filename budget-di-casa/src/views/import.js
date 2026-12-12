@@ -10,7 +10,7 @@ import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
 import { MAX_CENTS } from '../core/constants.js';
-import { parseLines, mergeRows } from '../core/ocr-parse.js';
+import { parsePage, mergeRows } from '../core/ocr-parse.js';
 import { ImportReview, composeNote } from '../core/import-review.js';
 import { createOcrEngine } from '../ocr/engine.js';
 import { App } from '../app.js';
@@ -37,6 +37,7 @@ function session(trigger) {
   return {
     phase: 'start', job: 0, engine: null, format: null, cardId: null, rows: [], items: [], shots: 0,
     skipped: 0, failed: 0, added: null, open: null, error: null, retry: null, index: null, input: null,
+    cards: 0, unread: 0, edges: [], // card intere e non lette; righe ai bordi di ogni screenshot (card tagliate)
     unsub: null, timer: null, histAsked: false, saving: false, trigger
   };
 }
@@ -63,6 +64,7 @@ function picker(text, cls) {
 }
 
 function amountOf(it) {
+  if (!it.cents) return { text: '— €', cls: ' neutral', aria: 'importo da scrivere' };
   if (it.type === 'expense') return { text: Money.format(-it.cents), cls: '' };
   if (it.type === 'income') return { text: Money.format(it.cents, { plus: true }), cls: ' pos' };
   return { text: Money.format(it.sign < 0 ? -it.cents : it.cents, { plus: true }), cls: ' neutral' };
@@ -84,11 +86,11 @@ const badge = (text, cls, ic) => h('span', { class: 'imp-b ' + cls }, icon(ic, 1
 function rowHead(it) {
   const a = amountOf(it);
   const ck = h('input', { type: 'checkbox', class: 'imp-ckin', id: 'imp-ck-' + it.key, 'data-f': it.key + ':ck', checked: it.selected,
-    'aria-label': 'Includi ' + (it.desc || 'movimento') + ', ' + a.text + ', ' + Dates.long(it.date),
+    'aria-label': 'Includi ' + (it.desc || (it.manual ? 'riga aggiunta a mano' : 'movimento')) + ', ' + (a.aria || a.text) + ', ' + Dates.long(it.date),
     'aria-describedby': 'imp-info-' + it.key, onchange: e => ImportView.toggle(it, e.target.checked) });
   return [
     h('label', { class: 'imp-ck' }, ck, h('span', { class: 'imp-box', 'aria-hidden': 'true' }, icon('check', 16, 3))),
-    h('div', { class: 'imp-txt' }, h('span', { class: 'imp-desc' }, it.desc || 'Senza descrizione'), h('span', { class: 'imp-meta' }, metaOf(it))),
+    h('div', { class: 'imp-txt' }, h('span', { class: 'imp-desc' }, it.desc || (it.manual ? 'Riga aggiunta a mano' : 'Senza descrizione')), h('span', { class: 'imp-meta' }, metaOf(it))),
     h('span', { class: 'imp-amt' + a.cls }, a.text)];
 }
 
@@ -97,6 +99,7 @@ function rowInfo(it) {
   const out = [];
   const b = [];
   if (it.status === 'dup') b.push(badge(it.statusMsg, 'dup', 'check'));
+  if (it.manual) b.push(badge('Aggiunta a mano', 'in', 'pencil'));
   if (it.checks.amount) b.push(badge('Controlla l’importo', 'warn', 'alert'));
   if (it.checks.date) b.push(badge('Controlla la data', 'warn', 'alert'));
   if (it.checks.sign && it.type !== 'transfer') b.push(badge(it.type === 'income' ? 'È davvero un’entrata?' : 'È davvero una spesa?', 'warn', 'alert'));
@@ -159,8 +162,8 @@ function rowEditor(it) {
   const k = it.key, today = App.today();
   const date = h('input', { type: 'date', class: 'inp', id: 'imp-d-' + k, value: it.date, max: today, required: true,
     onchange: e => ImportView.setDate(it, e.target.value) });
-  const amount = h('input', { type: 'text', class: 'inp num imp-amtin', id: 'imp-a-' + k, value: Money.toInput(it.cents), inputmode: 'decimal',
-    autocomplete: 'off', enterkeyhint: 'done', oninput: e => ImportView.setAmount(it, e.target.value, false), onchange: e => ImportView.setAmount(it, e.target.value, true) });
+  const amount = h('input', { type: 'text', class: 'inp num imp-amtin', id: 'imp-a-' + k, value: it.cents ? Money.toInput(it.cents) : '', inputmode: 'decimal',
+    placeholder: '0,00', autocomplete: 'off', enterkeyhint: 'done', oninput: e => ImportView.setAmount(it, e.target.value, false), onchange: e => ImportView.setAmount(it, e.target.value, true) });
   const desc = h('input', { type: 'text', class: 'inp', id: 'imp-t-' + k, value: it.desc, maxlength: '80', autocomplete: 'off', enterkeyhint: 'done',
     oninput: e => ImportView.setDesc(it, e.target.value, false), onchange: e => ImportView.setDesc(it, e.target.value, true) });
   const note = h('input', { type: 'text', class: 'inp', id: 'imp-n-' + k, value: it.note, maxlength: '40', autocomplete: 'off', enterkeyhint: 'done',
@@ -175,7 +178,8 @@ function rowEditor(it) {
         ['expense', 'income', 'transfer'].map(t => h('button', { type: 'button', 'data-t': t, 'aria-pressed': String(it.type === t), onclick: () => ImportView.setType(it, t) }, TYPE_LABEL[t])))),
     Editors.field('imp-n-' + k, 'Nota', note),
     h('p', { class: 'hint imp-preview', id: 'imp-pv-' + k }, previewOf(it)),
-    h('button', { class: 'btn btn-block imp-done', type: 'button', onclick: () => ImportView.toggleEdit(it) }, 'Fatto')];
+    h('button', { class: 'btn btn-block imp-done', type: 'button', onclick: () => ImportView.toggleEdit(it) }, 'Fatto'),
+    it.manual ? h('button', { class: 'linkbtn sm danger imp-del', type: 'button', onclick: () => ImportView.removeRow(it) }, icon('trash', 16, 2), 'Elimina questa riga') : null];
 }
 
 const previewOf = it => 'Nel movimento: «' + (composeNote(it.desc, it.note) || '—') + '»';
@@ -208,9 +212,38 @@ function rowEl(it) {
     h('div', { class: 'imp-edit', id: 'imp-edit-' + it.key, hidden: true }));
 }
 
+/**
+ * Card tagliate rimaste fuori dall'elenco: quelle in cima allo screenshot più in alto e in fondo a quello
+ * più in basso. Le altre stanno, intere, nello screenshot accanto (sovrapposto o che continua da lì).
+ */
+function lostCuts() {
+  const rows = S.rows;
+  const now = r => { let x = r; for (let k = 0; x && x.twin && k < 50; k++) x = x.twin; return x; };
+  let n = 0;
+  for (const e of S.edges) {
+    if (e.cutTop && rows.indexOf(now(e.first)) === 0) n += e.cutTop;
+    if (e.cutBottom && rows.length && rows.indexOf(now(e.last)) === rows.length - 1) n += e.cutBottom;
+  }
+  return n;
+}
+
 function notes() {
   const out = [];
   const note = (text, warn) => h('p', { class: 'dnote' + (warn ? ' warnnote' : '') }, icon(warn ? 'alert' : 'info', 18, 2), h('span', null, text));
+  // rete di sicurezza: card intere viste negli screenshot e righe lette
+  if (S.cards) {
+    const many = S.shots > 1;
+    const count = 'Card intere ' + (many ? 'negli screenshot' : 'nello screenshot') + ': ' + S.cards + ' · righe lette: ' + (S.cards - S.unread);
+    if (S.unread) {
+      out.push(note(count + '. ' + (S.unread === 1 ? 'Una card non sono riuscito a leggerla' : S.unread + ' card non sono riuscito a leggerle') +
+        ': controlla lo screenshot e aggiungi quello che manca con «Aggiungi riga».', true));
+    } else out.push(note(count + (many ? ' (quelle ripetute contano una volta).' : '.')));
+  }
+  const lost = lostCuts();
+  if (lost) {
+    out.push(note((lost === 1 ? 'Una card era tagliata' : lost + ' card erano tagliate') + ' dal bordo ' + (S.shots > 1 ? 'degli screenshot' : 'dello screenshot') +
+      ': ' + (lost === 1 ? 'l’ho lasciata fuori. Se ti serve, aggiungi uno screenshot che la mostri intera.' : 'le ho lasciate fuori. Se ti servono, aggiungi uno screenshot che le mostri intere.')));
+  }
   if (S.added !== null) {
     out.push(note(S.added ? (S.added === 1 ? 'Aggiunto 1 movimento nuovo' : 'Aggiunti ' + S.added + ' movimenti nuovi') + ': le parti già lette contano una volta sola.'
       : 'Nessun movimento nuovo: le righe di questo screenshot c’erano già.'));
@@ -274,7 +307,7 @@ const Screens = {
         S.items.length ? h('button', { class: 'btn btn-lg btn-block', type: 'button', id: 'imp-back', onclick: () => ImportView.show('review', { focus: '#imp-found' }) }, 'Torna ai movimenti') : null)];
   },
   review() {
-    const s = App.state, c = Calc.card(s, S.cardId), n = S.items.length;
+    const s = App.state, c = Calc.card(s, S.cardId), n = S.items.filter(it => !it.manual).length, hand = S.items.length - n;
     const fname = FORMAT_NAME[S.format];
     const chip = h('button', { class: 'cardchip', type: 'button', id: 'imp-card', 'aria-haspopup': 'dialog',
       'aria-label': 'Carta: ' + (c ? c.name : 'nessuna') + '. Cambia carta',
@@ -283,11 +316,14 @@ const Screens = {
     return [header(),
       h('div', { class: 'imp-sum' },
         h('h3', { class: 'imp-h', id: 'imp-found', tabindex: '-1' }, 'Ho trovato ' + plural(n, 'movimento', 'movimenti')),
-        h('p', { class: 'imp-sub' }, (fname ? 'Elenco ' + fname : 'Elenco movimenti') + ' · ' + plural(S.shots, 'screenshot', 'screenshot') + ' · controlla e scegli cosa aggiungere')),
+        h('p', { class: 'imp-sub' }, (fname ? 'Elenco ' + fname : 'Elenco movimenti') + ' · ' + plural(S.shots, 'screenshot', 'screenshot') +
+          (hand ? ' · ' + (hand === 1 ? '1 riga aggiunta' : hand + ' righe aggiunte') + ' a mano' : '') + ' · controlla e scegli cosa aggiungere')),
       h('div', { class: 'imp-cardrow' }, h('span', { class: 'imp-cardl', 'aria-hidden': 'true' }, 'Sulla carta'), chip),
       h('div', { class: 'imp-notes', id: 'imp-notes' }, notes()),
       h('ul', { class: 'imp-list', id: 'imp-list', 'aria-label': 'Movimenti trovati' }, S.items.map(rowEl)),
-      h('div', { class: 'imp-more' }, picker('Aggiungi altri screenshot', 'btn-lg btn-block')),
+      h('div', { class: 'imp-more' },
+        h('button', { class: 'btn btn-lg btn-block', type: 'button', id: 'imp-addrow', onclick: () => ImportView.addRow() }, icon('plus', 20, 2.2), 'Aggiungi riga'),
+        picker('Aggiungi altri screenshot', 'btn-lg btn-block')),
       h('div', { class: 'imp-foot' },
         h('p', { class: 'imp-count', id: 'imp-count', role: 'status', 'aria-live': 'polite' }),
         h('p', { class: 'imp-pend', id: 'imp-pend' }),
@@ -425,9 +461,9 @@ export const ImportView = {
       cur = i;
       status(n > 1 ? 'Sto leggendo lo screenshot ' + (i + 1) + ' di ' + n + '…' : 'Sto leggendo lo screenshot…');
       try {
-        const lines = await engine.read(files[i]);
+        const page = await engine.read(files[i], { today: App.today() });
         if (!alive()) return;
-        results.push(parseLines(lines, { today: App.today() }));
+        results.push(parsePage(page, { today: App.today() }));
       } catch (e) {
         if (!alive()) return;
         if (e && e.code === 'ocr/image') imageErrors += 1; else readErrors += 1;
@@ -457,6 +493,9 @@ export const ImportView = {
       if (!compatible(sess.format, r.format)) { skipped += 1; continue; }
       if (!sess.format) sess.format = r.format;
       lists.push(r.rows);
+      sess.cards += r.cards || 0;
+      sess.unread += r.unread || 0;
+      sess.edges.push({ first: r.rows[0], last: r.rows[r.rows.length - 1], cutTop: r.cutTop || 0, cutBottom: r.cutBottom || 0 });
     }
     if (!lists.length) {
       const code = skipped ? 'other' : info.imageErrors === info.total ? 'ocr/image' : info.readErrors && !empty ? 'ocr/failed' : 'none';
@@ -485,8 +524,9 @@ export const ImportView = {
       if (!it) { added += 1; return ImportReview.item(r, 0, bctx); }
       // la stessa riga letta meglio nello screenshot nuovo: data sicura al posto di quella dedotta
       if (!it.userDate && it.date !== r.date) { it.date = r.date; it.checks.date = !!r.dateCheck; }
+      if (!it.edited && it.checks.amount && !r.amountCheck) it.checks.amount = false;
       return it;
-    });
+    }).concat(sess.items.filter(it => it.manual)); // le righe aggiunte a mano restano in fondo
     sess.added = first ? null : added;
     ImportReview.annotate(sess.items, { state: s, cardId: sess.cardId, today: App.today() });
     ImportView.show('review', { focus: '#imp-found' });
@@ -494,6 +534,26 @@ export const ImportView = {
   },
 
   /* ---------------- Modifiche nella schermata di controllo ---------------- */
+  /** Riga aggiunta a mano (una card che la lettura ha saltato): si apre subito per scrivere importo e nome. */
+  addRow() {
+    if (!S) return;
+    const row = { idx: -1, desc: '', method: null, cents: 0, sign: -1, signed: 0, explicitSign: false, date: App.today(), dateFrom: 'manual',
+      dateCheck: false, amountCheck: false, signCheck: false, reasons: [] };
+    const it = ImportReview.item(row, 0, { state: App.state, cardId: S.cardId, format: S.format, index: S.index });
+    Object.assign(it, { manual: true, touched: true, edited: true, selected: true, badAmount: true });
+    S.items.push(it);
+    S.open = it.key;
+    ImportReview.annotate(S.items, { state: App.state, cardId: S.cardId, today: App.today() });
+    ImportView.show('review', { focus: '#imp-a-' + it.key });
+    const li = document.getElementById('imp-row-' + it.key);
+    if (li) li.scrollIntoView({ block: 'nearest' });
+  },
+  removeRow(it) {
+    if (!S || !it.manual) return;
+    S.items = S.items.filter(x => x !== it);
+    if (S.open === it.key) S.open = null;
+    ImportView.show('review', { focus: '#imp-addrow' });
+  },
   setCard(id) {
     if (!S) return;
     if (id !== S.cardId) {
@@ -604,7 +664,7 @@ export const ImportView = {
     const drafts = [], bad = [];
     for (const it of chosen) {
       let msg = '';
-      if (it.badAmount) msg = 'Importo non valido: correggilo in “Modifica”.';
+      if (it.badAmount) msg = it.manual && !it.cents ? 'Scrivi l’importo in “Modifica”.' : 'Importo non valido: correggilo in “Modifica”.';
       else if (it.type === 'transfer' && !it.peerId) msg = 'Scegli la carta del giroconto.';
       else {
         const d = ImportReview.toDraft(it, S.cardId);
