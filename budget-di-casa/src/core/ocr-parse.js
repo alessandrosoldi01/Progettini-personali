@@ -121,9 +121,15 @@ function parseNumber(body, loose) {
     const sep = b[n - 3];
     if (sep === undefined) { intRaw = ''; flags.noSep = true; }
     else if (SEPS.includes(sep)) intRaw = b.slice(0, SEPS.includes(b[n - 4] || '') ? n - 4 : n - 3); // "50.,00": un separatore solo
-    else if (sep === ' ') { intRaw = b.slice(0, n - 3); flags.spaceSep = true; }
-    else if ((sep === 'o' || sep === 'O') && isDigit(b[n - 4] || '') && !/[.,]/.test(b.slice(0, n - 3))) { intRaw = b.slice(0, n - 3); flags.oddSep = true; }
-    else if (isDigitLike(sep)) { intRaw = b.slice(0, n - 2); flags.noSep = true; }
+    // "-O. 50": separatore seguito da uno spazio
+    else if (sep === ' ') { intRaw = b.slice(0, n - 3).replace(/[.,'`´]\s*$/, ''); flags.spaceSep = true; }
+    else if (isDigitLike(sep)) {
+      // virgola letta come lettere tra le cifre: "0O23" (0,23), "1lo98" (1,98); una "l" o "I" da sola resta un 1
+      const run = /[oOlI|]+$/.exec(b.slice(0, n - 2));
+      const before = run ? b.slice(0, n - 2 - run[0].length) : '';
+      if (run && isDigit(before[before.length - 1] || '') && /^[0-9]+$/.test(before) && (/[oO]/.test(run[0]) || run[0].length >= 2)) { intRaw = before; flags.oddSep = true; }
+      else { intRaw = b.slice(0, n - 2); flags.noSep = true; }
+    }
     else return null;
   } else if (SEPS.includes(c1) && isDigit(c2)) {
     cents = c2 + '0'; intRaw = b.slice(0, n - 2); flags.oneDec = true;
@@ -178,7 +184,7 @@ export function parseAmount(text) {
       const c = t[j];
       if (!NEG.includes(c) && c !== '+') continue;
       const rest = tail(parts[p].at + j + 1);
-      if (!(isDigit(rest[0]) || (isDigitLike(rest[0]) && isDigit(rest[1] || '')))) continue;
+      if (!(isDigit(rest[0]) || (isDigitLike(rest[0]) && /^[.,]?\s?[0-9]/.test(rest.slice(1))))) continue;
       const num = parseNumber(rest, true);
       if (num) {
         // un trattino dentro una parola ("AZ-1234") non è un segno: serve uno spazio o "..." prima
@@ -205,6 +211,9 @@ export function parseAmount(text) {
   }
   for (const c of cand) {
     const num = parseNumber(c.body, currency);
+    // meno letto come un punto staccato dalla descrizione (".5 10 €", ".42 07€"): uscita
+    const dot = currency && c.at > 0 && s[c.at - 1] === '.' && (c.at < 2 || /\s/.test(s[c.at - 2]));
+    if (num && dot) return { cents: num.cents, sign: -1, explicitSign: true, start: c.at - 1, currency, flags: Object.assign(num.flags, { dotSign: true }) };
     if (num) return { cents: num.cents, sign: 0, explicitSign: false, start: c.at, currency, flags: num.flags };
   }
   return null;
@@ -543,7 +552,9 @@ function scanLines(lines, today) {
       }
       const f = a.flags;
       const lowConf = c.conf !== null && c.conf < 50;
-      const amountOdd = f.letters || f.oddSep || f.noSep || f.oneDec || (f.spaceSep && format !== 'buddy') || lowConf;
+      // Buddybank: sempre due decimali, quindi "-796 €" è -7,96 anche senza virgola (non è un dubbio)
+      const buddyNoSep = format === 'buddy' && a.currency && !f.letters;
+      const amountOdd = f.letters || f.oddSep || (f.noSep && !buddyNoSep) || f.oneDec || (f.spaceSep && format !== 'buddy') || lowConf;
       const own = c.date || (bandDate ? bandDate.date : null);
       const row = {
         idx: rows.length, desc, method: viaMethod ? methodLabel(viaMethod) : bandDate && bandDate.method ? bandDate.method : null,

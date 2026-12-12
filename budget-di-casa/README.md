@@ -66,16 +66,24 @@ solo quando tocchi "Aggiungi N movimenti".
 Come funziona:
 
 - **Lettura (OCR).** [Tesseract.js](https://github.com/naptha/tesseract.js) 7 con la lingua italiana
-  (`@tesseract.js-data/ita`, modello "best_int"), in un web worker. Le immagini si leggono così come sono:
-  ingrandirle o passarle in bianco e nero peggiorava i risultati (provato); si ingrandiscono solo quelle
-  piccole. Due motori WebAssembly: con SIMD (iOS 16.4+, più veloce) e senza, per gli iPhone più vecchi.
+  (`@tesseract.js-data/ita`, modello "best_int"), in un web worker. Tema chiaro: l'immagine si legge così
+  com'è (ingrandirla peggiorava i risultati; si ingrandiscono solo quelle piccole). Tema scuro (Buddybank a
+  card): prima si inverte in nero su bianco con una soglia locale (`src/core/ocr-image.js`), che tiene
+  anche le date grigie a basso contrasto. Le linee dei bordi dividono lo screenshot in fasce (una per card):
+  l'importo di ogni card si rilegge da solo, ingrandito e solo con cifre/segni, e il suo colore dice se è
+  un'entrata (verde). Due motori WebAssembly: con SIMD (iOS 16.4+, più veloce) e senza.
 - **Righe → movimenti** (`src/core/ocr-parse.js`, funzioni pure e testate): ricostruisce le righe dalle
-  posizioni delle parole e tollera gli errori tipici dell'OCR (virgola persa, "_" o "—" al posto del meno,
-  "o" al posto dello 0, centesimi scritti piccoli, icone lette come lettere). Date `gg/mm/aaaa` sotto il
-  movimento (MPS) oppure intestazioni "11 Dicembre" senza anno (Buddybank: anno più recente non futuro,
-  anche a cavallo di gennaio). Le righe col metodo ("Apple Pay - Pagamento Nfc", "Pagamento E-Commerce")
+  posizioni delle parole e tollera gli errori tipici dell'OCR: virgola persa ("-796 €" = -7,96: per
+  Buddybank le ultime due cifre sono sempre i centesimi) o letta come spazio/lettere ("-49 19", "-0O23",
+  "-1lo98", "-O. 50"), meno perso o letto come "_", "—", "~" o un punto staccato (".5 10 €"), "o/O/l/I/%"
+  al posto delle cifre, "€" letto come "e", icone lette come lettere. Formati riconosciuti da soli: MPS
+  (data `gg/mm/aaaa` sotto il movimento), Buddybank a card (data `gg.mm.aaaa` sotto il nome, agganciata
+  alla sua card) e Buddybank con le intestazioni "11 Dicembre" senza anno (anno più recente non futuro,
+  anche a cavallo di gennaio). Senza segno: uscita, con "È davvero una spesa?"; col "+" o in verde: entrata
+  (fuori dalla selezione). Le righe col metodo ("Apple Pay - Pagamento Nfc", "Pagamento E-Commerce")
   diventano la nota ("Apple Pay", "Online"); "Da contabilizzare"/"in attesa" si ignora e il movimento si
   importa normalmente. Importi, date o segni incerti sono segnalati sulla riga ("Controlla l'importo").
+  Le card tagliate dal bordo dello screenshot si lasciano fuori (intere stanno nello screenshot accanto).
 - **Carta.** Riconosciuto l'elenco (MPS o Buddybank), si propone la tua carta con "MPS" o "Buddy" nel nome,
   altrimenti l'ultima scelta per quell'elenco (preferenza del telefono). Più screenshot dello stesso elenco
   si uniscono: le parti che si sovrappongono contano una volta sola.
@@ -120,7 +128,7 @@ Limiti:
   in Insight e si elimina.
 
 Altre banche: un elenco impaginato come quello di MPS (data sotto ogni movimento) o di Buddybank
-(intestazioni per giorno) si legge già, ma viene preso per quello dei due a cui somiglia: controlla la
+(card con la data sotto il nome, o intestazioni per giorno) si legge già, ma viene preso per quello dei due a cui somiglia: controlla la
 carta proposta. Per riconoscerlo a parte: parole tipiche in `detectFormat` (`ocr-parse.js`), il nome in
 `FORMAT_NAME` (`views/import.js`) e la parola nel nome della carta in `ImportReview.formatOfCard`. Per
 un'impaginazione diversa servono regole nuove in `classifyLine`/`parseLines`: aggiungi prima un test in

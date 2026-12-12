@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseAmount, parseLines, classifyLine, parseDayHeader, findNumericDate, monthOf, deduceYear,
-  linesFromWords, wordsFromTsv, mergeRows, descSim, cleanDesc, stripNoise, methodLabel, detectFormat
+  linesFromWords, wordsFromTsv, mergeRows, descSim, cleanDesc, stripNoise, methodLabel, detectFormat, parsePage
 } from '../../src/core/ocr-parse.js';
 import { ImportReview, composeNote, safeText, tokensOf } from '../../src/core/import-review.js';
 import { planBatches } from '../../src/core/batch.js';
@@ -146,6 +146,84 @@ test('Buddybank: importo centrato tra nome e tipo di pagamento (letto sulla riga
   // senza intestazioni dei giorni (MPS) una descrizione come "Pagam. Mastercard" resta quella
   const m = rowsOf(['Ultimi movimenti', 'Pagam. Mastercard/Maestro -35,00 €', '10/12/2026'].join('\n'));
   assert.equal(m.rows[0].desc, 'Pagam. Mastercard/Maestro');
+});
+
+test('Buddybank a card: importi senza virgola (sempre due decimali), meno perso o letto come punto, lettere al posto delle cifre', () => {
+  const ex = [
+    ['Caffè Aurora Rom... -49 19 €', -4919], ['Bar Lumière -796 €', -796], ['Edicola Nord -120 €', -120],
+    ['Forno Sole -0O23 €', -23], ['Giochi Online Nld... -1lo98 €', -198], ['Parcheggio Srl -O. 50 €', -50],
+    ['Pizzeria Mare Ita... .5 10 €', -510], ['Libri* Zeta... .42 07€', -4207], ['Prelievo Atm n.4821 -100.00 e', -10000],
+    ['Paypal *Gamma Moda +42 9% €', 4290]
+  ];
+  for (const [s, v] of ex) assert.equal(amount(s), v, s);
+  assert.equal('Parcheggio Srl -O. 50 €'.slice(0, parseAmount('Parcheggio Srl -O. 50 €').start), 'Parcheggio Srl ', 'il meno resta fuori dalla descrizione');
+  // senza segno: solo l'importo, il segno lo decide chi legge la riga
+  for (const [s, v] of [['Panino Express 190 €', 190], ['Paypal *Gamma Moda 42 90 €', 4290], ['Distributore Q9 50 00 €', 5000]]) {
+    const a = parseAmount(s);
+    assert.deepEqual([a.sign, a.cents], [0, v], s);
+  }
+  // una "l" da sola tra le cifre resta un 1 (niente separatori inventati)
+  assert.equal(amount('Bar -l2,00 €'), -1200);
+  assert.equal(amount('Ottica -1l50 €'), -1150);
+});
+
+// elenco a card (tema scuro): data gg.mm.aaaa sotto il nome, icona letta come lettere, centesimi piccoli
+const BUDDY_CARDS = ['17:11 «all 2 E', 'um ..).).).',
+  'ju Caffè Aurora Rom... -49 19 €', 'oo 30.11.2026',
+  '= Distributore Q9 Fogg... 50 00 €', '7 30.11.2026',
+  '6) Bar Lumière Ita7110... -796 €', '29.11.2026',
+  '@î Giochi Online Nld... -1lo98 €', '29.11.2026',
+  'D Pizzeria Mare Ita711... .5 10 €', 'A 26.11.2026',
+  '6) Parcheggio Centro Srl -O. 50 €', '25.11.2026',
+  'E Paypal *Gamma Moda E... +42 9% €', '24.11.2026',
+  'Prelievo Atm n.4821 -100.00 e', '27.11.2026'].join('\n');
+
+test('Buddybank a card: data gg.mm.aaaa sotto il nome agganciata alla card giusta, formato riconosciuto', () => {
+  const r = rowsOf(BUDDY_CARDS);
+  assert.equal(r.format, 'buddy');
+  assert.deepEqual(r.rows.map(x => [x.date, x.signed]), [
+    ['2026-11-30', -4919], ['2026-11-30', -5000], ['2026-11-29', -796], ['2026-11-29', -198],
+    ['2026-11-26', -510], ['2026-11-25', -50], ['2026-11-24', 4290], ['2026-11-27', -10000]
+  ]);
+  assert.ok(r.rows.every(x => x.dateFrom === 'line' && !x.dateCheck), 'date lette dalla card, non dedotte');
+  assert.equal(r.rows[0].desc, 'Caffè Aurora Rom…');
+  assert.equal(r.rows[5].desc, 'Parcheggio Centro Srl');
+  // senza segno: uscita da controllare; "-796 €" è sicuro (due decimali sempre), "-1lo98" no
+  assert.deepEqual(r.rows.map(x => x.reasons.includes('sign')), [false, true, false, false, false, false, false, false]);
+  assert.deepEqual(r.rows.map(x => x.amountCheck), [false, false, false, true, false, true, false, false]);
+  // l'entrata col "+" resta un'entrata
+  assert.equal(r.rows[6].sign, 1);
+  // gli stessi testi con le date gg/mm/aaaa restano MPS
+  assert.equal(rowsOf('Pagam. Mastercard/Maestro -35,00 €\n10/12/2026\nDisposizione Impartita Tra... -250,00 €\n09/12/2026').format, 'mps');
+});
+
+test('card con le fasce dello screenshot: data alla card giusta, importo riletto ingrandito, colore del segno', () => {
+  const W = 1170;
+  const word = (text, left, top, h) => ({ text, conf: 90, left, top, width: text.length * 22, height: h || 40 });
+  // tre card (fasce); l'importo della seconda letto male nella pagina intera, riletto bene ingrandito
+  const lines = linesFromWords([
+    word('Caffè', 150, 120), word('Aurora', 290, 120), word('-1', 900, 115, 50), word('20', 960, 125, 30), word('€', 1020, 120),
+    word('30.11.2026', 150, 180, 30),
+    word('Pizzeria', 150, 320), word('Mare', 350, 320), word('5lo1', 900, 315, 50), word('€', 1020, 320),
+    word('29.11.2026', 150, 380, 30),
+    word('Paypal', 150, 520), word('*Gamma', 300, 520), word('+42', 880, 515, 50), word('90', 960, 525, 30), word('€', 1020, 520),
+    word('28.11.2026', 150, 580, 30)
+  ]);
+  const bands = [
+    { top: 90, bottom: 250, left: 30, right: 1140, ink: 0.06, color: 'neutral', reads: [{ text: '-1,20€', conf: 90 }, { text: '-1,20€', conf: 88 }] },
+    { top: 290, bottom: 450, left: 30, right: 1140, ink: 0.06, color: 'neutral', reads: [{ text: '-5,10€', conf: 91 }, { text: '-5,10€', conf: 90 }] },
+    { top: 490, bottom: 650, left: 30, right: 1140, ink: 0.06, color: 'green', reads: [{ text: '+42,90€', conf: 92 }] }
+  ];
+  const p = parsePage({ lines, bands, width: W }, { today: TODAY });
+  assert.equal(p.format, 'buddy');
+  assert.deepEqual(p.rows.map(x => [x.date, x.desc, x.signed, x.amountCheck]), [
+    ['2026-11-30', 'Caffè Aurora', -120, false],
+    ['2026-11-29', 'Pizzeria Mare', -510, false],
+    ['2026-11-28', 'Paypal *Gamma', 4290, false]
+  ]);
+  assert.deepEqual([p.cards, p.unread, p.cut], [3, 0, 0]);
+  // la stessa pagina senza fasce: le date restano alle righe giuste
+  assert.deepEqual(parseLines(lines, { today: TODAY }).rows.map(x => x.date), ['2026-11-30', '2026-11-29', '2026-11-28']);
 });
 
 test('“Da contabilizzare” (e simili) non sporca descrizione e importo e non crea righe', () => {

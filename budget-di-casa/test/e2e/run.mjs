@@ -1356,6 +1356,29 @@ try {
     await expectContains(A.page, '#home-txs', 'Pagam. Mastercard/Maestro');
   });
 
+  await step('Importa da screenshot (Buddybank a card, tema scuro): data gg.mm.aaaa sotto il nome, centesimi piccoli, card tagliate, due screenshot uniti', async () => {
+    const txBefore = (await txs()).length;
+    await importShot(A.page, fake.files.nuovo1);
+    await expectText(A.page, '#imp-found', 'Ho trovato 6 movimenti', 90000);
+    await expectContains(A.page, '#imp-card', 'Buddybank');
+    await A.page.setInputFiles('#imp-file', fake.files.nuovo2);
+    await expectText(A.page, '#imp-found', 'Ho trovato 10 movimenti', 90000);
+    const rows = await importRows(A.page);
+    // i due caffè uguali dello stesso giorno restano due; la card in comune tra i due screenshot conta una volta
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.amount, r.selected]), fake.data.cards.map(c => [c.name.split(' ')[0], norm(Money.format(c.cents, { plus: c.cents > 0 })), c.cents < 0]));
+    const d4 = Dates.addDays(today, -4);
+    fake.data.cards.forEach((c, i) => assert.ok(rows[i].meta.startsWith(Dates.rel(c.date, today)), c.name + ': ' + rows[i].meta));
+    assert.ok(rows[9].meta.startsWith(Dates.rel(d4, today)));
+    assert.ok(rows.every(r => !r.info.includes('Controlla la data')), 'date lette dalle card, non dedotte');
+    await noOverflow(A.page, 'importa: card tema scuro');
+    await shot(A.page, 'importa-card-scure');
+    await A.page.click('#imp-close');
+    await A.page.waitForSelector('#dlg-alert[open]');
+    await A.page.click('#dlg-alert .btn-primary');
+    await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
+    assert.equal((await txs()).length, txBefore, 'nessun movimento salvato');
+  });
+
   await step('Importa di nuovo lo stesso screenshot: “Già inserita” fuori dalla selezione (anche con l’importo corretto a mano)', async () => {
     const txBefore = (await txs()).length;
     await importShot(A.page, fake.files.buddy1);

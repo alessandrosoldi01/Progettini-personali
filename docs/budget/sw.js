@@ -6,10 +6,10 @@
    - Lettore di testo (OCR, alcuni MB): in cache al primo uso, in una cache a parte che dipende solo dai
      suoi file, così resta valida anche quando si aggiorna l'app.
    - Tutto il resto (Firebase, emulatori, altre origini) non passa da qui: i dati li gestisce Firestore. */
-const VERSION = "1.1.0-2b780036";
+const VERSION = "1.2.0-20334d52";
 const CACHE = 'bdc-shell-' + VERSION;
-const ASSETS = ["index.html","app.JHKUPAFM.js","chunk.CRZEEJCR.js","style.TRJCJZIJ.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
-const LAZY = ["chunk.SQLBDUOR.js"];
+const ASSETS = ["index.html","app.YAS6B5C4.js","chunk.UTOVSTRF.js","style.IU3BZUDC.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
+const LAZY = ["chunk.LAQQ4M7T.js"];
 const OCR_CACHE = 'bdc-ocr-' + "4dcbbaf5";
 const OCR_ASSETS = ["ocr/4dcbbaf5/worker.min.js","ocr/4dcbbaf5/tesseract-core-simd-lstm.wasm.js","ocr/4dcbbaf5/tesseract-core-lstm.wasm.js","ocr/4dcbbaf5/ita.traineddata.gz"];
 const NAV_TIMEOUT_MS = 4000;
