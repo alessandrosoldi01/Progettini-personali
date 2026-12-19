@@ -1,7 +1,7 @@
 # Budget di Casa
 
 App per iPhone (PWA) per il budget familiare di Alessandro e Giulia: carte con saldo calcolato, spese,
-ricariche, giroconti, budget mensile, spese ricorrenti, Insight con grafici e importazione dei movimenti
+ricariche, giroconti, prelievi con la carta "Contanti di casa" condivisa, budget mensile, spese ricorrenti, Insight con grafici e importazione dei movimenti
 dagli screenshot dell'app della banca (letti sul telefono). I dati stanno su Firebase
 (Auth + Firestore, piano gratuito Spark) e arrivano sull'altro telefono in pochi secondi; senza rete l'app
 funziona lo stesso e sincronizza da sola al ritorno della connessione.
@@ -17,6 +17,8 @@ funziona lo stesso e sincronizza da sola al ritorno della connessione.
    (Authentication → Utenti → colonna "UID utente") e pubblica. **Non salvare mai gli UID nel repository**
    (è pubblico). Rispetto alle regole descritte, questa versione controlla in più che in una modifica
    `ownerUid`/`createdBy` restino quelli dell'utente collegato: è compatibile con l'app.
+   Dalla 1.3.0 le regole proteggono anche la carta condivisa "Contanti di casa": istruzioni passo passo in
+   [`REGOLE-DA-PUBBLICARE.md`](REGOLE-DA-PUBBLICARE.md) (ripubblicarle è consigliato, non obbligatorio).
 2. **Chiave API.** La `firebaseConfig` in `src/firebase-config.js` è pubblica per natura (la sicurezza la
    fanno le regole). Consigliato: in Google Cloud Console → API e servizi → Credenziali, limita la chiave
    ai referrer `https://<utente>.github.io/*` (e lascia attive solo le API usate: Identity Toolkit, Token
@@ -56,6 +58,40 @@ momento con password casuali, ogni richiesta verso host esterni viene bloccata e
 Gli screenshot dell'E2E finiscono in `$E2E_SHOTS` (predefinito: cartella temporanea `budget-di-casa-e2e`).
 Per provare l'app a mano con gli emulatori: `npm run emulators`, poi `npm run serve` e apri
 `http://127.0.0.1:5173/Progettini-personali/budget/?emulator=1` (gli utenti vanno creati nell'emulatore Auth).
+
+## Prelievi e Contanti di casa
+
+Home → **Prelievo** (oppure "Prelievo" accanto a Spesa / Ricarica / Giroconto nel foglio di inserimento): scegli
+una tua carta, scrivi l'importo, data e nota, salva. I contanti finiscono nella carta **Contanti** di casa,
+una sola per tutti e due ("li teniamo a casa").
+
+- **È un giroconto, non una spesa.** Il prelievo è un `transfer` dalla tua carta a `cards/contanti-casa`:
+  non conta nel totale speso, nel budget, nelle categorie né nel confronto col mese prima. Contano invece le
+  **spese pagate in contanti** (spesa normale con carta "Contanti di casa" e una categoria). Per rimettere
+  contanti in banca: giroconto dai Contanti alla carta. Nessun campo nuovo sui movimenti: un prelievo si
+  riconosce dal destinatario (`toCardId == 'contanti-casa'`) ed è etichettato "Prelievo" in Home, Insight,
+  dettaglio, ricerca, filtri ("Solo prelievi") e CSV (colonna Tipo).
+- **Una carta condivisa.** Documento con id fisso `contanti-casa` (`shared: true`, saldo iniziale 0), creato
+  dal primo prelievo in una `runTransaction` (serve la rete, come "Chi sei?"): se i due telefoni prelevano
+  insieme per la prima volta, il secondo la trova già e non scrive nulla. `ownerUid` è chi l'ha creata, solo
+  per compatibilità con le regole: per l'app la carta non è di nessuno (non compare tra le "tue carte", né nei
+  totali personali, non si modifica né si elimina). Ogni movimento resta di chi l'ha registrato
+  (`createdBy`): in Insight le spese in contanti sono attribuite a chi le ha fatte.
+- **Si vede solo se ci sono contanti.** La carta compare nella Home di entrambi (in fondo al wallet, con
+  l'etichetta "Di casa") e nei selettori finché il saldo è diverso da zero; a zero sparisce e ricompare al
+  prelievo successivo. Un movimento già registrato sui Contanti si può sempre modificare. Saldo negativo
+  (più spese in contanti dei prelievi, o movimenti arrivati in ordine diverso dai due telefoni): la carta resta
+  visibile con l'avviso "Saldo negativo". Storico, saldi e `preSums` (movimenti fuori dalla finestra in
+  diretta) restano quelli di sempre.
+- **Insight → riquadro "Contanti"** nel mese di budget mostrato (giorno 27 e mesi personalizzati compresi),
+  solo se nel mese c'è stato un prelievo o se ci sono ancora contanti: Prelevati, Spesi in contanti (per
+  persona), Rimessi in banca (se ce ne sono), Ancora in contanti oggi.
+- **Errori chiari.** Primo prelievo senza rete: "Per il primo prelievo serve la connessione…". Regole che
+  non permettono di creare la carta: messaggio che rimanda a `REGOLE-DA-PUBBLICARE.md`.
+- **Regole.** Funziona anche con le regole della 1.2.0 (la carta la crea chi preleva per primo, con il suo
+  `ownerUid`; i movimenti hanno già `createdBy`: verificato in `test/rules`). Le regole aggiornate in
+  `firestore.rules` impediscono in più di eliminare o "regalare" la carta condivisa, di cambiarne il saldo
+  iniziale e di dichiarare condivisa qualsiasi altra carta; consentono a entrambi di aggiornarla.
 
 ## Importa da screenshot
 
@@ -99,11 +135,14 @@ Come funziona:
   registrato dall'altra parte (stesso importo, entro 3 giorni) risulta "Già registrato come giroconto",
   così non si conta due volte; se sull'altra carta c'è una ricarica/spesa dello stesso importo, la riga lo
   segnala.
+- **Prelievi.** "UniCredit Atm n.…", "Prelievo Atm", "Prelevamento", "Prelievo contanti", "Bancomat" (ma non
+  "Pagamento Pos Bancomat"/PagoBancomat, che sono acquisti) diventano un "Possibile prelievo" verso i
+  Contanti di casa, fuori dalla selezione finché non rispondi "Sì, è un prelievo" o "No, è una spesa". Se la
+  carta Contanti non c'è ancora, si crea al salvataggio (serve la rete).
 - **Salvataggio.** Un solo `writeBatch` (diviso in blocchi se si superano i 500 documenti), con
   `settings/ledger` aggiornato nello stesso batch se ci sono date più vecchie della finestra in diretta.
   `createdBy` è l'utente collegato e la carta è sempre una delle sue. Nella nota finisce "descrizione ·
-  nota" (max 80 caratteri, eventuali numeri di carta o IBAN tolti). Nessun cambio a regole Firestore e
-  modello dati.
+  nota" (max 80 caratteri, eventuali numeri di carta o IBAN tolti).
 
 Privacy e costi:
 
@@ -157,7 +196,7 @@ un'impaginazione diversa servono regole nuove in `classifyLine`/`parseLines`: ag
 
 | Collezione | Documenti |
 |---|---|
-| `cards` | una carta: `ownerUid`, `ownerId` (`ale`/`giu`), `name`, `style`, `last4` (facoltativo), `initialCents`, `archived`. Mai numero completo, CVV o IBAN. |
+| `cards` | una carta: `ownerUid`, `ownerId` (`ale`/`giu`), `name`, `style`, `last4` (facoltativo), `initialCents`, `archived`. Mai numero completo, CVV o IBAN. Eccezione: `contanti-casa` (`shared: true`, `initialCents: 0`, senza `ownerId`), la carta Contanti di casa condivisa. |
 | `transactions` | un movimento: `type` (`expense`/`income`/`transfer`), `amountCents`, `date` (data vera), `note`, `createdBy`, `authorId`; spese/ricariche `cardId`+`categoryId`; giroconti `fromCardId`+`toCardId`; `recurringId` se da ricorrente. |
 | `categories` | categorie condivise (13 predefinite con id fissi, create al primo avvio se la collezione è vuota). |
 | `budget` | `total` e `cat_<idCategoria>`: un documento per elemento (`amountCents`). |
@@ -215,6 +254,9 @@ la loro data: cambia solo il mese in cui contano (totali, budget, confronti, gra
 - Uscire dall'account cancella la copia locale dei dati; se ci sono modifiche non ancora inviate l'app avvisa.
 - Senza rete il canale di Firestore prova a contattare `www.google.com` per un test di connettività: la CSP
   lo blocca (nessun dato esce) e Safari/Chrome lo annotano solo nella console sviluppatori.
+- Il primo prelievo (creazione della carta Contanti di casa) richiede la connessione; i successivi no.
+- Con le regole della 1.2.0 ancora pubblicate, chi ha creato la carta Contanti potrebbe in teoria eliminarla
+  o archiviarla fuori dall'app (l'app non lo permette): le regole aggiornate lo impediscono.
 - `settings` è scrivibile da entrambi (come da regole): l'associazione persona ↔ account è protetta
   dall'app, non dalle regole.
 - In Insight si arriva al massimo al mese prossimo: un mese più lontano si personalizza quando diventa il

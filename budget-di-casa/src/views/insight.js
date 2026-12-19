@@ -73,9 +73,11 @@ export const Insight = {
       h('section', { class: 'tile', 'aria-labelledby': 'tile-spent-l' },
         h('div', { class: 'tile-l', id: 'tile-spent-l' }, isCur ? 'Speso questo mese' : 'Speso a ' + cy.monthName(sel.m)),
         h('div', { class: 'tile-v num', id: 'spent-month' }, Money.format(spent)),
-        h('div', { class: 'tile-s' }, isFuture ? 'Non ancora iniziato: ' + cy.text(sel.y, sel.m) : since + ', senza giroconti')),
+        h('div', { class: 'tile-s' }, isFuture ? 'Non ancora iniziato: ' + cy.text(sel.y, sel.m) : since + ', senza giroconti e prelievi')),
       Insight.compareTile(cmp, prevKnown, isFuture)));
     view.append(Insight.budgetBox(s, txs, spent, r, isCur ? 'cur' : isFuture ? 'future' : 'past'));
+    const cash = Insight.cashBox(s, txs, r, isCur);
+    if (cash) view.append(cash);
     // grafici
     view.append(h('div', { class: 'sec' }, h('h2', null, isCur ? 'Il mese in grafici' : cy.name(sel.y, sel.m) + ' in grafici')));
     view.append(Insight.chartCategories(Calc.byCategory(s, txs, r.from, r.to), sel, cy));
@@ -204,6 +206,27 @@ export const Insight = {
     return box;
   },
 
+  /**
+   * Contanti di casa nel mese di budget scelto: compare solo se nel periodo c'è stato un prelievo o se ci sono
+   * ancora contanti (saldo ≠ 0). I prelievi non sono spese; le spese pagate in contanti sì (e sono già nel totale).
+   */
+  cashBox(s, txs, r, isCur) {
+    const c = Calc.cashSummary(s, txs, r.from, r.to);
+    if (!c.show) return null;
+    const row = (label, v, cls, id) => h('div', { class: 'cash-row' + (cls ? ' ' + cls : '') }, h('span', null, label), h('b', { id }, Money.format(v)));
+    const box = h('section', { class: 'box cash-box', 'aria-labelledby': 'cash-l', id: 'cash-box' },
+      h('div', { class: 'box-h' }, h('b', { id: 'cash-l' }, 'Contanti'), h('span', null, isCur ? 'questo mese' : 'nel mese')),
+      row('Prelevati', c.withdrawn, '', 'cash-withdrawn'),
+      row('Spesi in contanti', c.spent, '', 'cash-spent'));
+    if (c.spent > 0) for (const p of c.byPerson) if (p.cents > 0) box.append(row(p.name, p.cents, 'cash-sub', 'cash-spent-' + p.personId));
+    if (c.deposited > 0) box.append(row('Rimessi in banca', c.deposited, '', 'cash-deposited'));
+    box.append(row('Ancora in contanti, oggi', c.balance, c.balance < 0 ? 'cash-neg' : '', 'cash-balance'));
+    box.append(h('p', { class: 'hint mt8' }, c.balance < 0
+      ? 'Il saldo è negativo: sono state registrate più spese in contanti dei prelievi. Controlla i movimenti dei Contanti.'
+      : 'I prelievi non sono spese: nel totale e nel budget contano solo le spese pagate in contanti.'));
+    return box;
+  },
+
   /* ---------------- Grafici (SVG accessibili) ---------------- */
   chartCategories(rows, sel, cy) {
     const total = rows.reduce((a, r) => a + r.cents, 0);
@@ -292,6 +315,13 @@ export const Insight = {
         h('span', { class: 'gv' }, Money.format(Calc.cardBalance(c, s.transactions, s.preSums)))));
       }
     }
+    const cash = Calc.cashVisible(s) ? Calc.cashCard(s) : null;
+    if (cash) {
+      list.append(h('button', { class: 'gitem', type: 'button', 'data-fk': 'ins-card:' + cash.id, onclick: e => Detail.card(cash, e.currentTarget) },
+        h('span', { class: 'mini cs-' + cash.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, cash.name), h('span', { class: 'gs' }, 'Di casa · condivisi')),
+        h('span', { class: 'gv' }, Money.format(Calc.cashBalance(s)))));
+    }
     if (!list.childNodes.length) list.append(h('div', { class: 'gitem' }, h('span', { class: 'gl gs' }, 'Nessuna carta attiva.')));
     const totals = order.map(p => p.name + ' ' + Money.format(Calc.personTotal(s, p.id))).join(' · ');
     return h('section', { class: 'group', 'aria-labelledby': 'sec-ins-cards' },
@@ -357,7 +387,7 @@ export const Insight = {
     const act = $('#ins-active');
     const pillsA = [];
     if (f.cardId !== 'all') pillsA.push(['Carta: ' + Calc.cardName(s, f.cardId), () => { f.cardId = 'all'; Insight.refresh(); }]);
-    if (f.categoryId !== 'all') pillsA.push(['Categoria: ' + (f.categoryId === '__transfer' ? 'Giroconti' : Calc.categoryName(s, f.categoryId)), () => { f.categoryId = 'all'; Insight.refresh(); }]);
+    if (f.categoryId !== 'all') pillsA.push(['Categoria: ' + (f.categoryId === '__transfer' ? 'Giroconti e prelievi' : f.categoryId === '__withdrawal' ? 'Prelievi' : Calc.categoryName(s, f.categoryId)), () => { f.categoryId = 'all'; Insight.refresh(); }]);
     act.replaceChildren(...pillsA.map(([l, fn]) => h('button', { class: 'pill', type: 'button', onclick: fn, 'aria-label': 'Rimuovi filtro ' + l }, l, icon('x', 16, 2.2))));
     const exp = txs.filter(t => t.type === 'expense').reduce((a, t) => a + t.amountCents, 0);
     const inc = txs.filter(t => t.type === 'income').reduce((a, t) => a + t.amountCents, 0);
@@ -408,13 +438,15 @@ export const Insight = {
       PEOPLE.map(p => {
         const list = s.cards.filter(c => c.ownerId === p.id);
         return list.length ? h('optgroup', { label: p.name }, list.map(c => h('option', { value: c.id }, c.name + (c.archived ? ' (archiviata)' : '')))) : null;
-      }));
+      }),
+      Calc.cashCard(s) ? h('optgroup', { label: 'Di casa' }, h('option', { value: Calc.cashCard(s).id }, 'Contanti')) : null);
     const catSel = h('select', { class: 'inp', id: 'f-cat' }, h('option', { value: 'all' }, 'Tutte le categorie'),
       h('optgroup', { label: 'Spese' }, s.categories.filter(c => c.kind === 'expense').map(c => h('option', { value: c.id }, c.name + (c.archived ? ' (archiviata)' : '')))),
       h('optgroup', { label: 'Ricariche' }, s.categories.filter(c => c.kind === 'income').map(c => h('option', { value: c.id }, c.name + (c.archived ? ' (archiviata)' : '')))),
-      h('option', { value: '__transfer' }, 'Giroconti'));
+      h('option', { value: '__transfer' }, 'Giroconti e prelievi'),
+      h('option', { value: '__withdrawal' }, 'Solo prelievi'));
     cardSel.value = Calc.card(s, f.cardId) ? f.cardId : 'all';
-    catSel.value = f.categoryId === '__transfer' || Calc.category(s, f.categoryId) ? f.categoryId : 'all';
+    catSel.value = f.categoryId === '__transfer' || f.categoryId === '__withdrawal' || Calc.category(s, f.categoryId) ? f.categoryId : 'all';
     d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader('Filtri', 'sheet-title', close),
       h('div', { class: 'field' }, h('label', { class: 'flabel', for: 'f-card' }, 'Carta'), h('div', { class: 'selw' }, cardSel, icon('chev', 16, 2))),
       h('div', { class: 'field' }, h('label', { class: 'flabel', for: 'f-cat' }, 'Categoria'), h('div', { class: 'selw' }, catSel, icon('chev', 16, 2))),

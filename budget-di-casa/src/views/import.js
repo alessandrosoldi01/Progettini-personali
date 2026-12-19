@@ -9,13 +9,14 @@ import { Prefs } from '../ui/prefs.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
-import { MAX_CENTS } from '../core/constants.js';
+import { MAX_CENTS, CASH_CARD_ID } from '../core/constants.js';
 import { parsePage, mergeRows } from '../core/ocr-parse.js';
 import { ImportReview, composeNote } from '../core/import-review.js';
 import { createOcrEngine } from '../ocr/engine.js';
 import { App } from '../app.js';
 import { Picker } from './entry.js';
 import { Editors } from './editors.js';
+import { errorMessage } from '../data/actions.js';
 
 const dlg = () => $('#dlg-import');
 const FORMAT_NAME = { mps: 'MPS', buddy: 'Buddybank' };
@@ -73,13 +74,16 @@ function amountOf(it) {
 function metaOf(it) {
   const s = App.state;
   const parts = [Dates.rel(it.date, App.today())];
-  if (it.type === 'transfer') parts.push(it.peerId ? (it.sign < 0 ? 'Giroconto verso ' : 'Giroconto da ') + Calc.cardName(s, it.peerId) : 'Giroconto');
+  if (isWd(it)) parts.push('Prelievo verso i Contanti di casa');
+  else if (it.type === 'transfer') parts.push(it.peerId ? (it.sign < 0 ? 'Giroconto verso ' : 'Giroconto da ') + Calc.cardName(s, it.peerId) : 'Giroconto');
   else parts.push(TYPE_LABEL[it.type]);
   if (it.note.trim()) parts.push(it.note.trim());
   return parts.join(' · ');
 }
 
 const proposal = it => it.type === 'transfer' && it.proposed && !it.answered;
+/** Prelievo: giroconto in uscita verso i Contanti di casa. */
+const isWd = it => it.type === 'transfer' && it.sign < 0 && it.peerId === CASH_CARD_ID;
 const needsCheck = it => it.checks.amount || it.checks.date || (it.checks.sign && it.type !== 'transfer') || it.status === 'maybe' || !!it.pairMsg || proposal(it);
 const badge = (text, cls, ic) => h('span', { class: 'imp-b ' + cls }, icon(ic, 14, 2.2), text);
 
@@ -104,13 +108,19 @@ function rowInfo(it) {
   if (it.checks.date) b.push(badge('Controlla la data', 'warn', 'alert'));
   if (it.checks.sign && it.type !== 'transfer') b.push(badge(it.type === 'income' ? 'È davvero un’entrata?' : 'È davvero una spesa?', 'warn', 'alert'));
   if (it.type === 'income' && !it.status) b.push(badge('In entrata', 'in', 'down'));
-  if (it.type === 'transfer' && !proposal(it) && !it.status) b.push(badge('Giroconto', 'in', 'swap'));
+  if (it.type === 'transfer' && !proposal(it) && !it.status) b.push(isWd(it) ? badge('Prelievo', 'in', 'wallet') : badge('Giroconto', 'in', 'swap'));
   if (b.length) out.push(h('div', { class: 'imp-badges' }, b));
   if (it.status === 'maybe') {
     const other = it.type === 'income' ? 'un’altra entrata' : it.type === 'transfer' ? 'un altro giroconto' : 'un’altra spesa';
     out.push(h('p', { class: 'imp-msg warn' }, it.statusMsg + '. Includi la riga solo se è ' + other + '.'));
   }
-  if (proposal(it)) {
+  if (proposal(it) && isWd(it)) {
+    out.push(h('div', { class: 'imp-q' },
+      h('p', { class: 'imp-qt' }, h('span', { class: 'imp-b xfer' }, icon('wallet', 14, 2.2), 'Possibile prelievo'), h('span', null, 'È un prelievo di contanti? Andrà nei Contanti di casa, condivisi.')),
+      h('div', { class: 'imp-qb' },
+        h('button', { class: 'btn btn-primary', type: 'button', 'data-f': it.key + ':yes', onclick: () => ImportView.answer(it, true) }, 'Sì, è un prelievo'),
+        h('button', { class: 'btn', type: 'button', 'data-f': it.key + ':no', onclick: () => ImportView.answer(it, false) }, 'No, è una spesa'))));
+  } else if (proposal(it)) {
     const peer = it.peerId ? Calc.cardName(s, it.peerId) : null;
     const q = it.sign < 0 ? (peer ? 'È un giroconto verso ' + peer + '?' : 'È un giroconto verso un’altra carta?')
       : (peer ? 'È un giroconto da ' + peer + '?' : 'È un giroconto da un’altra carta?');
@@ -132,14 +142,16 @@ function rowTools(it) {
   let sel;
   if (it.type === 'transfer') {
     const id = 'imp-peer-' + it.key;
-    const cards = Calc.activeCards(s).filter(c => c.id !== S.cardId);
+    const cards = Calc.activeCards(s).filter(c => c.id !== S.cardId && !c.shared);
     sel = h('div', { class: 'imp-selw' },
       h('span', { class: 'imp-pre', 'aria-hidden': 'true' }, it.sign < 0 ? 'Verso' : 'Da'),
       h('label', { class: 'sr-only', for: id }, (it.sign < 0 ? 'Carta che riceve il giroconto: ' : 'Carta da cui arriva il giroconto: ') + label),
       h('div', { class: 'selw imp-selbox' },
         h('select', { class: 'inp imp-sel', id, 'data-f': it.key + ':peer', onchange: e => ImportView.setPeer(it, e.target.value) },
           h('option', { value: '', selected: !it.peerId }, 'Scegli la carta'),
-          cards.map(c => h('option', { value: c.id, selected: c.id === it.peerId }, c.name + (c.ownerUid !== App.uid ? ' (' + Calc.personName(c.ownerId) + ')' : '')))),
+          cards.map(c => h('option', { value: c.id, selected: c.id === it.peerId }, c.name + (c.ownerUid !== App.uid ? ' (' + Calc.personName(c.ownerId) + ')' : ''))),
+          // i Contanti di casa (prelievo) si possono scegliere anche se la carta non c'è ancora: nasce al salvataggio
+          it.sign < 0 || Calc.cashVisible(s) ? h('option', { value: CASH_CARD_ID, selected: it.peerId === CASH_CARD_ID }, it.sign < 0 ? 'Contanti di casa (prelievo)' : 'Contanti di casa') : null),
         icon('chev', 16, 2)));
   } else {
     const id = 'imp-cat-' + it.key;
@@ -654,7 +666,7 @@ export const ImportView = {
     if (!S || S.saving) return;
     const s = App.state, today = App.today();
     const card = Calc.card(s, S.cardId);
-    if (!card || card.archived || card.ownerUid !== App.uid) {
+    if (!card || card.archived || card.shared || card.ownerUid !== App.uid) {
       setFootErr('Scegli una delle tue carte.');
       const c = $('#imp-card'); if (c) c.focus();
       return;
@@ -662,13 +674,15 @@ export const ImportView = {
     const chosen = S.items.filter(it => it.selected);
     if (!chosen.length) return;
     const drafts = [], bad = [];
+    const needCash = chosen.some(it => it.type === 'transfer' && it.peerId === CASH_CARD_ID);
+    const vs = needCash ? Calc.withCash(s) : s;
     for (const it of chosen) {
       let msg = '';
       if (it.badAmount) msg = it.manual && !it.cents ? 'Scrivi l’importo in “Modifica”.' : 'Importo non valido: correggilo in “Modifica”.';
       else if (it.type === 'transfer' && !it.peerId) msg = 'Scegli la carta del giroconto.';
       else {
         const d = ImportReview.toDraft(it, S.cardId);
-        const errs = Calc.validateTx(s, d, today, { uid: App.uid });
+        const errs = Calc.validateTx(vs, d, today, { uid: App.uid });
         if (errs.length) msg = errs[0].msg; else drafts.push(d);
       }
       it.error = msg;
@@ -685,6 +699,22 @@ export const ImportView = {
       return;
     }
     S.saving = true;
+    if (needCash && !Calc.cashCard(s)) {
+      // primo prelievo: prima la carta Contanti di casa (una sola, transazione online), poi i movimenti
+      const btn = $('#imp-save');
+      if (btn) btn.setAttribute('aria-busy', 'true');
+      setFootErr('');
+      ctx.actions.ensureCashCard().then(() => ImportView.commit(drafts, card), err => {
+        S.saving = false;
+        if (btn) btn.removeAttribute('aria-busy');
+        setFootErr(errorMessage(err));
+      });
+      return;
+    }
+    ImportView.commit(drafts, card);
+  },
+  commit(drafts, card) {
+    if (!S) return;
     ctx.actions.importTxs(drafts);
     Prefs.set({ importCards: Object.assign({}, Prefs.get().importCards, { [S.format || 'generic']: S.cardId }) });
     App.sel = S.cardId;

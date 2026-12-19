@@ -1,7 +1,7 @@
 /* Calc: funzioni pure sui dati (nessun accesso a DOM, rete o Firebase).
    Lo "state" che ricevono è quello costruito da data/store.js:
    { uid, me, profiles, cards, categories, transactions, history, budget, recurring, cycleStart, preSums } */
-import { PEOPLE, TX_LABEL, MAX_CENTS, LIVE_MONTHS, MESI, MESI_BREVI } from './constants.js';
+import { PEOPLE, TX_LABEL, WITHDRAWAL_LABEL, CASH_CARD_ID, CASH_CARD, MAX_CENTS, LIVE_MONTHS, MESI, MESI_BREVI } from './constants.js';
 import { Dates } from './dates.js';
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -19,8 +19,52 @@ export const Calc = {
   categoryName(state, id) { const c = Calc.category(state, id); return c ? c.name : 'Senza categoria'; },
 
   /** Si possono modificare solo le proprie carte e le proprie transazioni (come nelle regole Firestore). */
-  canEditCard(card, uid) { return !!card && !!uid && card.ownerUid === uid; },
+  canEditCard(card, uid) { return !!card && !!uid && !card.shared && card.ownerUid === uid; },
   canEditTx(t, uid) { return !!t && !!uid && t.createdBy === uid; },
+
+  /* ---------------- Contanti di casa (carta condivisa) e prelievi ---------------- */
+  cashCard(state) { return state.cards.find(c => c.id === CASH_CARD_ID && c.shared) || null; },
+  isCashCard(c) { return !!c && c.id === CASH_CARD_ID && !!c.shared; },
+  /** Prelievo = giroconto verso la carta Contanti (riconosciuto dal destinatario, nessun campo in più). */
+  isWithdrawal(t) { return !!t && t.type === 'transfer' && t.toCardId === CASH_CARD_ID && t.fromCardId !== CASH_CARD_ID; },
+  txLabel(t) { return Calc.isWithdrawal(t) ? WITHDRAWAL_LABEL : TX_LABEL[t.type]; },
+  cashBalance(state) {
+    const c = Calc.cashCard(state);
+    return c ? Calc.cardBalance(c, state.transactions, state.preSums) : 0;
+  },
+  /** La carta Contanti si vede (Home, selettori) solo finché ci sono contanti: saldo diverso da zero (anche negativo). */
+  cashVisible(state) { return !!Calc.cashCard(state) && Calc.cashBalance(state) !== 0; },
+  /** Stato con la carta Contanti "in arrivo" se non è ancora nello store (validazione del primo prelievo). */
+  withCash(state) {
+    if (Calc.cashCard(state)) return state;
+    const stub = { id: CASH_CARD_ID, shared: true, ownerUid: '', ownerId: null, name: CASH_CARD.name, style: CASH_CARD.style, last4: '', initialCents: 0, archived: false, order: null, createdAt: 0 };
+    return Object.assign({}, state, { cards: state.cards.concat([stub]) });
+  },
+  /**
+   * Riquadro "Contanti" di Insight per l'intervallo [from, to]: prelevati, spesi in contanti (per persona,
+   * secondo chi li ha registrati), rimessi in banca, saldo attuale. show = c'è stato un prelievo o il saldo è ≠ 0.
+   */
+  cashSummary(state, txs, from, to) {
+    const byPerson = {};
+    for (const p of PEOPLE) byPerson[p.id] = 0;
+    let withdrawn = 0, spent = 0, deposited = 0, nWithdrawals = 0;
+    for (const t of txs) {
+      if (t.date < from || t.date > to) continue;
+      if (Calc.isWithdrawal(t)) { withdrawn += t.amountCents; nWithdrawals += 1; }
+      else if (t.type === 'transfer' && t.fromCardId === CASH_CARD_ID && t.toCardId !== CASH_CARD_ID) deposited += t.amountCents;
+      else if (t.type === 'expense' && t.cardId === CASH_CARD_ID) {
+        spent += t.amountCents;
+        const a = Calc.txAuthor(state, t);
+        if (a && hasOwn(byPerson, a)) byPerson[a] += t.amountCents;
+      }
+    }
+    const balance = Calc.cashBalance(state);
+    return {
+      withdrawn, spent, deposited, nWithdrawals, balance,
+      byPerson: PEOPLE.map(p => ({ personId: p.id, name: p.name, cents: byPerson[p.id] })),
+      show: !!Calc.cashCard(state) && (nWithdrawals > 0 || balance !== 0)
+    };
+  },
 
   /** Variazione di saldo che una transazione produce su una carta. */
   txDelta(t, cardId) {
@@ -62,12 +106,25 @@ export const Calc = {
     for (const c of state.cards) out[c.id] = Calc.cardBalance(c, state.transactions, state.preSums);
     return out;
   },
+  /** Carte attive (della persona, se indicata). La carta Contanti non ha titolare e c'è solo se ha saldo ≠ 0. */
   activeCards(state, personId) {
-    return state.cards.filter(c => !c.archived && (!personId || c.ownerId === personId));
+    const cashOn = !personId && Calc.cashVisible(state);
+    return state.cards.filter(c => !c.archived && (c.shared ? cashOn : (!personId || c.ownerId === personId)));
   },
-  /** Carte dell'utente collegato (per uid, come nelle regole). */
+  /** Carte dell'utente collegato (per uid, come nelle regole). La carta Contanti condivisa non è "sua". */
   myCards(state, includeArchived) {
-    return state.cards.filter(c => c.ownerUid === state.uid && (includeArchived || !c.archived));
+    return state.cards.filter(c => c.ownerUid === state.uid && !c.shared && (includeArchived || !c.archived));
+  },
+  /** Carte della Home: le proprie e, finché ci sono contanti, la carta Contanti di casa (in fondo). */
+  walletCards(state) {
+    const mine = Calc.myCards(state);
+    return Calc.cashVisible(state) ? mine.concat([Calc.cashCard(state)]) : mine;
+  },
+  /** Carte su cui si possono registrare spese e ricariche: le proprie e i Contanti di casa (se visibili o già usati dal movimento). */
+  canUseForEntry(state, card, uid, keepId) {
+    if (!card) return false;
+    if (card.shared) return Calc.isCashCard(card) && (Calc.cashVisible(state) || card.id === keepId);
+    return card.ownerUid === uid;
   },
   personTotal(state, personId) {
     return Calc.activeCards(state, personId).reduce((s, c) => s + Calc.cardBalance(c, state.transactions, state.preSums), 0);
@@ -81,13 +138,14 @@ export const Calc = {
     const ids = t.type === 'transfer' ? [t.fromCardId, t.toCardId] : [t.cardId];
     const out = [];
     for (const id of ids) { const c = Calc.card(state, id); if (c && c.ownerId && !out.includes(c.ownerId)) out.push(c.ownerId); }
-    if (!out.length && t.authorId) out.push(t.authorId);
+    // spese in contanti (carta di casa, senza titolare): conta chi le ha registrate
+    if (!out.length) { const a = Calc.txAuthor(state, t); if (a) out.push(a); }
     return out;
   },
   /** Titolare della carta (per i giroconti: della carta di origine). */
   txOwner(state, t) {
     const c = Calc.card(state, t.type === 'transfer' ? t.fromCardId : t.cardId);
-    return c && c.ownerId ? c.ownerId : (t.authorId || null);
+    return c && c.ownerId ? c.ownerId : Calc.txAuthor(state, t);
   },
   /** Chi ha registrato il movimento (persona associata a createdBy). */
   txAuthor(state, t) { return Calc.personOfUid(state, t.createdBy) || t.authorId || null; },
@@ -197,10 +255,11 @@ export const Calc = {
       if (f.cardId !== 'all' && !Calc.txTouchesCard(t, f.cardId)) return false;
       if (f.categoryId !== 'all') {
         if (f.categoryId === '__transfer') { if (t.type !== 'transfer') return false; }
+        else if (f.categoryId === '__withdrawal') { if (!Calc.isWithdrawal(t)) return false; }
         else if (t.type === 'transfer' || t.categoryId !== f.categoryId) return false;
       }
       if (q) {
-        const parts = [t.note, TX_LABEL[t.type]];
+        const parts = [t.note, Calc.txLabel(t)];
         if (t.type === 'transfer') parts.push(Calc.cardName(state, t.fromCardId), Calc.cardName(state, t.toCardId));
         else parts.push(Calc.categoryName(state, t.categoryId), Calc.cardName(state, t.cardId));
         if (!Calc.normalize(parts.join(' ')).includes(q)) return false;
@@ -309,7 +368,7 @@ export const Calc = {
     } else if (draft.type === 'expense' || draft.type === 'income') {
       const c = Calc.card(state, draft.cardId);
       if (!usable(c, orig && orig.cardId)) errors.push({ field: 'card', msg: 'Scegli una carta.' });
-      else if (o.uid && c.ownerUid !== o.uid) errors.push({ field: 'card', msg: 'Puoi registrare spese e ricariche solo sulle tue carte.' });
+      else if (o.uid && (c.shared ? !Calc.isCashCard(c) : c.ownerUid !== o.uid)) errors.push({ field: 'card', msg: 'Puoi registrare spese e ricariche solo sulle tue carte o sui Contanti di casa.' });
       const cat = Calc.category(state, draft.categoryId);
       if (!cat) errors.push({ field: 'category', msg: 'Scegli una categoria.' });
       else if (cat.kind !== draft.type) errors.push({ field: 'category', msg: 'Categoria non adatta.' });

@@ -36,7 +36,10 @@ const TOLERATED = {
   // la CSP la blocca (nessuna richiesta esce dal telefono) e il browser lo segnala in console
   offline: [/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_IO_SUSPENDED|Could not reach Cloud Firestore|WebChannel|transport errored|Failed to fetch|net::ERR/i,
     /^Loading the image 'https:\/\/www\.google\.com\/images\/cleardot\.gif\?zx=\w+' violates the following Content Security Policy directive: "img-src 'self' data:"/],
-  estraneo: [/permission|insufficient/i]
+  estraneo: [/permission|insufficient/i],
+  // primo prelievo dei due telefoni insieme: la transazione che arriva seconda viene respinta (409) e ripetuta
+  // dall'SDK, che la trova già creata e non scrive nulla (è il comportamento voluto, l'SDK lo segnala in console)
+  'contanti-insieme': [/status of 409 \(Conflict\)/, /RPC 'Commit' \S+ failed with error:\s+\{"code":"already-exists"/]
 };
 let phase = 'avvio';
 let prevPhase = null;
@@ -57,8 +60,11 @@ const results = [];
 const latency = [];
 const phones = [];
 let failed = false;
+// E2E_SKIP (facoltativo, solo per lo sviluppo): espressione regolare dei passi da saltare, es. "^Importa"
+const SKIP = process.env.E2E_SKIP ? new RegExp(process.env.E2E_SKIP) : null;
 async function step(name, fn) {
   if (failed) return;
+  if (SKIP && SKIP.test(name)) { console.log('  - ' + name + ' (saltato)'); return; }
   const t0 = Date.now();
   try {
     await fn();
@@ -1365,7 +1371,13 @@ try {
     await expectText(A.page, '#imp-found', 'Ho trovato 10 movimenti', 90000);
     const rows = await importRows(A.page);
     // i due caffè uguali dello stesso giorno restano due; la card in comune tra i due screenshot conta una volta
-    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.amount, r.selected]), fake.data.cards.map(c => [c.name.split(' ')[0], norm(Money.format(c.cents, { plus: c.cents > 0 })), c.cents < 0]));
+    // il prelievo al bancomat è un "Possibile prelievo", fuori dalla selezione finché non si risponde
+    assert.deepEqual(rows.map(r => [r.desc.split(' ')[0], r.amount, r.selected]), fake.data.cards.map(c => [c.name.split(' ')[0], norm(Money.format(c.cents, { plus: c.cents > 0 })), c.cents < 0 && !c.name.startsWith('Prelievo')]));
+    const wd = rowBy(rows, 'Prelievo Atm');
+    assert.ok(wd.info.includes('Possibile prelievo') && wd.info.includes('Sì, è un prelievo') && wd.info.includes('No, è una spesa'), wd.info);
+    await A.page.click('#imp-row-' + wd.key + ' [data-f="' + wd.key + ':yes"]');
+    const wd2 = rowBy(await importRows(A.page), 'Prelievo Atm');
+    assert.ok(wd2.selected && wd2.meta.includes('Prelievo verso i Contanti di casa') && wd2.info.includes('Prelievo'), JSON.stringify(wd2));
     const d4 = Dates.addDays(today, -4);
     fake.data.cards.forEach((c, i) => assert.ok(rows[i].meta.startsWith(Dates.rel(c.date, today)), c.name + ': ' + rows[i].meta));
     assert.ok(rows[9].meta.startsWith(Dates.rel(d4, today)));
@@ -1425,6 +1437,191 @@ try {
     await A.page.waitForSelector('#dlg-import[open]', { state: 'detached' });
     await A.context.setOffline(false);
     setPhase('dopo-offline-importa');
+  });
+
+  /* ---------------- Prelievi e Contanti di casa (carta condivisa) ---------------- */
+  const CASH = 'contanti-casa';
+  const cashSlide = '#wallet .slide[data-card="' + CASH + '"]';
+  const cashTxs = async () => (await txs()).filter(t => t.toCardId === CASH || t.fromCardId === CASH || t.cardId === CASH);
+  const cashShown = async (p, yes) => {
+    await p.page.click('#nav-home');
+    await waitFor(async () => (await p.page.locator(cashSlide).count() > 0) === yes, p.name + (yes ? ': Contanti in Home' : ': Contanti NON in Home'), 20000);
+  };
+  const cashBal = async (p, cents) => expectText(p.page, cashSlide + ' .wcard-bal', eur(cents), 20000);
+  const insightNow = async p => {
+    await p.page.click('#nav-insight');
+    await p.page.waitForSelector('#mn-name');
+    if (await p.page.locator('#mn-today').count()) await p.page.click('#mn-today');
+    await expectText(p.page, '#mn-name', cy27.name(curM.y, curM.m));
+  };
+  /** Prelievo dalla Home: dalla carta indicata, importo in euro interi. */
+  const withdraw = async (p, cardId, euros, note) => {
+    await p.page.click('#nav-home');
+    await p.page.click('#btn-withdraw');
+    await p.page.waitForSelector('#dlg-entry[open]');
+    await expectText(p.page, '#entry-title', 'Nuovo prelievo');
+    if (!(await textOf(p.page, '#chip-from')).includes((await cardsOf(p.page)).find(c => c.id === cardId).name)) {
+      await p.page.click('#chip-from');
+      await p.page.waitForSelector('#dlg-sheet2[open]');
+      await p.page.click('#dlg-sheet2 .pick[data-card="' + cardId + '"]');
+      await p.page.waitForSelector('#dlg-sheet2[open]', { state: 'detached' });
+    }
+    await keypad(p.page, euros.split(''));
+    if (note) await p.page.fill('#entry-note', note);
+  };
+  const cashExpense = async (p, euros, cat, note) => {
+    await p.page.click('#nav-home');
+    await p.page.click('#btn-add-expense');
+    await p.page.waitForSelector('#dlg-entry[open]');
+    await p.page.click('#chip-card');
+    await p.page.waitForSelector('#dlg-sheet2[open]');
+    await expectContains(p.page, '#dlg-sheet2', 'Di casa (condivisi)');
+    await p.page.click('#dlg-sheet2 .pick[data-card="' + CASH + '"]');
+    await p.page.waitForSelector('#dlg-sheet2[open]', { state: 'detached' });
+    await expectContains(p.page, '#chip-card', 'Contanti di casa');
+    await keypad(p.page, euros.split(''));
+    await p.page.click('#entry-cats .cat[data-cat="' + cat + '"]');
+    await p.page.fill('#entry-note', note);
+    await p.page.click('#entry-save');
+    await p.page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+  };
+
+  await step('Prelievo: Alessandro preleva 100 € dalla sua carta, la carta Contanti di casa compare a entrambi', async () => {
+    setPhase('contanti');
+    assert.equal((await E.adminList('cards')).filter(c => c.id === CASH).length, 0);
+    await cashShown(A, false);
+    await cashShown(G, false);
+    await A.page.click('#nav-insight');
+    assert.equal(await A.page.locator('#cash-box').count(), 0, 'nessun riquadro Contanti senza prelievi');
+    await withdraw(A, ids.intesa, '100', 'Bancomat');
+    await expectContains(A.page, '#chip-cash', 'Si crea con questo prelievo');
+    await expectContains(A.page, '#wd-hint', 'condivisa con Giulia');
+    await noOverflow(A.page, 'prelievo');
+    await a11y(A.page, 'prelievo');
+    await shot(A.page, 'prelievo');
+    const homeBefore = await textOf(A.page, '#home-total');
+    const t0 = Date.now();
+    await A.page.click('#entry-save');
+    await A.page.waitForSelector('#dlg-entry[open]', { state: 'detached', timeout: 20000 });
+    await expectText(A.page, '#toast span', 'Prelievo salvato: 100,00 € da Carta Intesa ai Contanti di casa');
+    await cashShown(G, true);
+    latency.push(['primo prelievo (A → G)', Date.now() - t0]);
+    await cashBal(G, 10000);
+    await cashShown(A, true);
+    await cashBal(A, 10000);
+    // il totale personale di Alessandro scende (i contanti sono di casa, non suoi)
+    assert.notEqual(await textOf(A.page, '#home-total'), homeBefore);
+    await expectContains(G.page, cashSlide, 'con Alessandro');
+    assert.equal(await G.page.locator(cashSlide + ' .wcard-edit').count(), 0, 'la carta di casa non si modifica dalla Home');
+    const cards = (await E.adminList('cards')).filter(c => c.id === CASH);
+    assert.equal(cards.length, 1);
+    assert.deepEqual([cards[0].data.shared, cards[0].data.ownerUid, cards[0].data.initialCents], [true, U.ale.uid, 0]);
+    const [w] = await cashTxs();
+    assert.deepEqual([w.type, w.fromCardId, w.toCardId, w.amountCents, w.createdBy], ['transfer', ids.intesa, CASH, 10000, U.ale.uid]);
+    ids.prelievo = w.id;
+    await G.page.click('#pager .pdot:nth-last-child(2)');
+    await expectContains(G.page, '#home-txs-sub', 'Contanti');
+    await expectContains(G.page, '#home-txs', 'Prelievo da Carta Intesa');
+    await noOverflow(G.page, 'home con contanti');
+    await a11y(G.page, 'home con contanti');
+    await shot(G.page, 'home-contanti');
+  });
+
+  let spentBefore = null;
+  await step('Giulia spende 30 € in contanti: saldo 70 € su entrambi, Insight con prelevati/spesi/ancora in contanti', async () => {
+    await insightNow(G);
+    spentBefore = Money.parse((await textOf(G.page, '#spent-month')).replace(/[^\d,.-]/g, '').replace(/\./g, ''));
+    await expectText(G.page, '#cash-withdrawn', eur(10000));
+    await cashExpense(G, '30', 'ristoranti', 'Pizza in contanti');
+    await expectText(G.page, '#toast span', 'Spesa salvata: -30,00 € su Contanti');
+    await cashBal(G, 7000);
+    await cashShown(A, true);
+    await cashBal(A, 7000);
+    for (const p of [A, G]) {
+      await insightNow(p);
+      await expectText(p.page, '#cash-withdrawn', eur(10000));
+      await expectText(p.page, '#cash-spent', eur(3000));
+      await expectText(p.page, '#cash-spent-giu', eur(3000));
+      await expectText(p.page, '#cash-balance', eur(7000));
+      // il prelievo non è una spesa, la spesa in contanti sì
+      await expectText(p.page, '#spent-month', eur(spentBefore + 3000));
+      await expectContains(p.page, '#ins-list', 'Pizza in contanti');
+      await expectContains(p.page, '#ins-list', 'Prelievo');
+    }
+    const ct = (await cashTxs()).find(t => t.type === 'expense');
+    assert.deepEqual([ct.cardId, ct.amountCents, ct.createdBy, ct.categoryId], [CASH, 3000, U.giu.uid, 'ristoranti']);
+    // Giulia non può modificare il prelievo di Alessandro (sola lettura)
+    await G.page.locator('#ins-list .txline', { hasText: 'Bancomat' }).click();
+    await G.page.waitForSelector('#dlg-sheet[open] .dnote');
+    await expectContains(G.page, '#dlg-sheet', 'Prelievo');
+    await expectContains(G.page, '#dlg-sheet', 'solo Alessandro può modificare o eliminare questo prelievo');
+    await G.page.click('#dlg-sheet .sheet-hdr .linkbtn');
+    await G.page.waitForSelector('#dlg-sheet[open]', { state: 'detached' });
+    await noOverflow(G.page, 'insight contanti');
+    await G.page.locator('#cash-box').scrollIntoViewIfNeeded();
+    await shot(G.page, 'insight-contanti');
+  });
+
+  await step('Contanti finiti (saldo 0): la carta sparisce dalla Home e dai selettori di entrambi, lo storico resta', async () => {
+    await cashExpense(A, '70', 'alimentari', 'Mercato contanti');
+    await cashShown(A, false);
+    await cashShown(G, false);
+    await G.page.click('#btn-add-expense');
+    await G.page.waitForSelector('#dlg-entry[open]');
+    await G.page.click('#chip-card');
+    await G.page.waitForSelector('#dlg-sheet2[open]');
+    assert.equal(await G.page.locator('#dlg-sheet2 .pick[data-card="' + CASH + '"]').count(), 0, 'Contanti non proposti a saldo zero');
+    await G.page.click('#dlg-sheet2 .sheet-hdr .linkbtn');
+    await G.page.waitForSelector('#dlg-sheet2[open]', { state: 'detached' });
+    await G.page.click('#entry-cancel');
+    await G.page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+    // lo storico resta: riquadro del mese (c'è stato un prelievo) con saldo 0 e movimenti in elenco
+    await insightNow(G);
+    await expectText(G.page, '#cash-balance', eur(0));
+    await expectText(G.page, '#cash-spent', eur(10000));
+    await expectText(G.page, '#cash-spent-ale', eur(7000));
+    await expectContains(G.page, '#ins-list', 'Mercato contanti');
+    // la spesa in contanti di Giulia si modifica ancora (anche a saldo zero) e la carta resta selezionata
+    await G.page.locator('#ins-list .txline', { hasText: 'Pizza in contanti' }).click();
+    await G.page.waitForSelector('#dlg-entry[open]');
+    await expectText(G.page, '#entry-title', 'Modifica spesa');
+    await expectContains(G.page, '#chip-card', 'Contanti di casa');
+    await G.page.click('#entry-cancel');
+    await G.page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+  });
+
+  await step('Nuovo prelievo (Giulia, dalla sua carta): i Contanti ricompaiono a entrambi', async () => {
+    await withdraw(G, ids.giulia, '20');
+    await expectContains(G.page, '#chip-cash', 'Saldo ' + eur(0));
+    await G.page.click('#entry-save');
+    await G.page.waitForSelector('#dlg-entry[open]', { state: 'detached' });
+    await expectText(G.page, '#toast span', 'Prelievo salvato: 20,00 € da Carta Giulia ai Contanti di casa');
+    await cashShown(A, true);
+    await cashBal(A, 2000);
+    await cashShown(G, true);
+    await cashBal(G, 2000);
+    assert.equal((await E.adminList('cards')).filter(c => c.id === CASH).length, 1, 'sempre la stessa carta');
+    await insightNow(A);
+    await expectText(A.page, '#cash-withdrawn', eur(12000));
+    await expectText(A.page, '#cash-balance', eur(2000));
+  });
+
+  await step('Primo prelievo dei due telefoni nello stesso momento: una sola carta Contanti, nessun errore', async () => {
+    setPhase('contanti-insieme');
+    for (const t of await cashTxs()) await E.adminDelete('transactions', t.id);
+    await E.adminDelete('cards', CASH);
+    await cashShown(A, false);
+    await cashShown(G, false);
+    await withdraw(A, ids.intesa, '60', 'Insieme A');
+    await withdraw(G, ids.giulia, '40', 'Insieme G');
+    await Promise.all([A.page.click('#entry-save'), G.page.click('#entry-save')]);
+    for (const p of [A, G]) await p.page.waitForSelector('#dlg-entry[open]', { state: 'detached', timeout: 20000 });
+    const cards = (await E.adminList('cards')).filter(c => c.id === CASH);
+    assert.equal(cards.length, 1);
+    assert.ok([U.ale.uid, U.giu.uid].includes(cards[0].data.ownerUid));
+    let ct = [];
+    await waitFor(async () => { ct = await cashTxs(); return ct.length === 2; }, 'due prelievi su Firestore');
+    for (const p of [A, G]) { await cashShown(p, true); await cashBal(p, 10000); }
   });
 
   await step('Console senza errori e nessuna richiesta fuori da 127.0.0.1', async () => {

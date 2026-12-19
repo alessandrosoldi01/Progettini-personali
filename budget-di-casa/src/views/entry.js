@@ -1,5 +1,7 @@
-/* Aggiungi / modifica spesa, ricarica, giroconto (tastierino con la virgola, importi in centesimi).
-   Spese e ricariche solo sulle proprie carte; i giroconti possono coinvolgere le carte dell'altra persona.
+/* Aggiungi / modifica spesa, ricarica, giroconto, prelievo (tastierino con la virgola, importi in centesimi).
+   Spese e ricariche solo sulle proprie carte o sui Contanti di casa (carta condivisa); i giroconti possono
+   coinvolgere le carte dell'altra persona. Il prelievo è un giroconto da una propria carta ai Contanti di casa:
+   non è una spesa; al primo prelievo la carta Contanti si crea da sola (transazione, serve la rete).
    I movimenti registrati dall'altra persona si aprono in sola lettura. */
 import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
@@ -8,12 +10,15 @@ import { Modal, Dialog, Toast, Anim, TxView } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
-import { PEOPLE, NBSP, MAX_INT_DIGITS } from '../core/constants.js';
+import { PEOPLE, NBSP, MAX_INT_DIGITS, CASH_CARD_ID, CASH_CARD } from '../core/constants.js';
 import { App } from '../app.js';
 import { Editors } from './editors.js';
 import { Detail } from './detail.js';
+import { errorMessage } from '../data/actions.js';
 
-const NOUN = { expense: 'spesa', income: 'ricarica', transfer: 'giroconto' };
+const NOUN = { expense: 'spesa', income: 'ricarica', transfer: 'giroconto', withdrawal: 'prelievo' };
+const MASC = { transfer: true, withdrawal: true };
+const modeOf = t => (Calc.isWithdrawal(t) ? 'withdrawal' : t.type);
 
 export const Entry = {
   st: null,
@@ -22,20 +27,25 @@ export const Entry = {
     const tx = o.tx || null;
     if (tx && !Calc.canEditTx(tx, uid)) { Detail.tx(tx, o.trigger); return; }
     const mine = Calc.myCards(s);
-    if (!tx && !mine.length) {
+    const mode = tx ? modeOf(tx) : (o.mode || 'expense');
+    const cashOk = Calc.cashVisible(s) && (mode === 'expense' || mode === 'income' || mode === 'transfer');
+    if (!tx && !mine.length && !cashOk) {
       Toast.show('Aggiungi prima una tua carta.', { icon: 'info' });
       Editors.card(null, o.trigger);
       return;
     }
     const active = id => { const c = Calc.card(s, id); return c && !c.archived ? id : null; };
     const activeMine = id => { const c = Calc.card(s, id); return c && !c.archived && c.ownerUid === uid ? id : null; };
-    const def = activeMine(o.cardId) || (mine[0] ? mine[0].id : null);
-    const fromId = tx && tx.type === 'transfer' ? tx.fromCardId : (active(o.fromId) || def);
+    const cash = Calc.cashVisible(s) ? CASH_CARD_ID : null;
+    const firstMine = mine[0] ? mine[0].id : null;
+    const def = activeMine(o.cardId) || (o.cardId && o.cardId === cash ? cash : null) || firstMine || cash;
+    const fromId = tx && tx.type === 'transfer' ? tx.fromCardId
+      : mode === 'withdrawal' ? (activeMine(o.fromId) || activeMine(o.cardId) || firstMine) : (active(o.fromId) || def);
     Entry.st = {
-      editing: tx ? tx.id : null, original: tx, mode: tx ? tx.type : (o.mode || 'expense'),
+      editing: tx ? tx.id : null, original: tx, mode,
       buffer: tx ? Money.bufferFrom(tx.amountCents) : '',
       cardId: tx && tx.type !== 'transfer' ? tx.cardId : def,
-      fromId, toId: tx && tx.type === 'transfer' ? tx.toCardId : Entry.defaultTo(fromId),
+      fromId, toId: tx && tx.type === 'transfer' ? tx.toCardId : mode === 'withdrawal' ? CASH_CARD_ID : Entry.defaultTo(fromId),
       categoryId: tx && tx.type !== 'transfer' ? tx.categoryId : null,
       catByMode: {}, date: tx ? tx.date : today, note: tx ? (tx.note || '') : '', errField: null
     };
@@ -49,14 +59,14 @@ export const Entry = {
     const s = App.state, from = Calc.card(s, fromId);
     const all = Calc.activeCards(s).filter(c => c.id !== fromId);
     if (!from) return all.length ? all[0].id : null;
-    const other = all.find(c => c.ownerId !== from.ownerId);
+    const other = all.find(c => c.ownerId && c.ownerId !== from.ownerId);
     return (other || all[0] || {}).id || null;
   },
   build() {
     const st = Entry.st, s = App.state, today = App.today();
     const d = $('#dlg-entry');
     const noun = NOUN[st.mode];
-    const title = st.editing ? 'Modifica ' + noun : (st.mode === 'transfer' ? 'Nuovo giroconto' : 'Nuova ' + noun);
+    const title = st.editing ? 'Modifica ' + noun : (MASC[st.mode] ? 'Nuovo ' : 'Nuova ') + noun;
     const saveTxt = st.editing ? 'Salva modifiche' : 'Salva ' + noun;
     const inner = h('div', { class: 'full-in' });
     inner.append(h('div', { class: 'sheet-hdr' },
@@ -66,12 +76,22 @@ export const Entry = {
         : h('span', { class: 'spacer', 'aria-hidden': 'true' })));
     if (!st.editing) {
       inner.append(h('div', { class: 'seg entry-type', role: 'group', 'aria-label': 'Tipo di movimento' },
-        [['expense', 'Spesa'], ['income', 'Ricarica'], ['transfer', 'Giroconto']].map(([m, l]) =>
+        [['expense', 'Spesa'], ['income', 'Ricarica'], ['transfer', 'Giroconto'], ['withdrawal', 'Prelievo']].map(([m, l]) =>
           h('button', { type: 'button', 'aria-pressed': String(st.mode === m), 'data-mode': m, onclick: () => Entry.setMode(m) }, l))));
     }
     inner.append(h('div', { class: 'sr-only', id: 'amount-label' }, 'Importo'),
       h('output', { class: 'amount', id: 'entry-amount', 'aria-labelledby': 'amount-label', 'aria-live': 'polite' }));
-    if (st.mode === 'transfer') {
+    if (st.mode === 'withdrawal') {
+      const cashC = Calc.card(s, CASH_CARD_ID);
+      const cashBal = cashC ? Calc.cardBalance(cashC, s.transactions, s.preSums) : 0;
+      inner.append(h('div', { class: 'xfer' },
+        h('span', { class: 'xl', id: 'xfer-from-l' }, 'Da'), Entry.cardChip(st.fromId, 'from'),
+        h('span', { class: 'xl', id: 'xfer-to-l' }, 'A'),
+        h('div', { class: 'cardchip static', id: 'chip-cash', role: 'note', 'aria-label': 'A: Contanti di casa, saldo ' + Money.format(cashBal) },
+          h('span', { class: 'mini cs-' + CASH_CARD.style, 'aria-hidden': 'true' }),
+          h('span', { class: 'cc-t cc-2' }, h('span', { class: 'cc-n' }, 'Contanti di casa'), h('span', { class: 'cc-b' }, cashC ? 'Saldo ' + Money.format(cashBal) : 'Si crea con questo prelievo')))),
+      h('p', { class: 'hint mt8 wd-hint', id: 'wd-hint' }, 'I contanti vanno nella carta “Contanti” di casa, condivisa con ' + (Calc.otherPerson(s.me) || {}).name + '. Il prelievo non è una spesa: conteranno le spese pagate in contanti.'));
+    } else if (st.mode === 'transfer') {
       inner.append(h('div', { class: 'xfer' },
         h('span', { class: 'xl', id: 'xfer-from-l' }, 'Da'), Entry.cardChip(st.fromId, 'from'),
         h('span', { class: 'xl', id: 'xfer-to-l' }, 'A'), Entry.cardChip(st.toId, 'to')));
@@ -106,7 +126,7 @@ export const Entry = {
   cardChip(id, which) {
     const s = App.state, c = Calc.card(s, id);
     const bal = c ? Calc.cardBalance(c, s.transactions, s.preSums) : 0;
-    const who = c && c.ownerUid !== App.uid ? ' (' + Calc.personName(c.ownerId) + ')' : '';
+    const who = c && c.shared ? ' di casa' : c && c.ownerUid !== App.uid ? ' (' + Calc.personName(c.ownerId) + ')' : '';
     const name = c ? c.name + who : 'Scegli la carta';
     const txt = c ? name + ' · ' + Money.format(bal) : name;
     // giroconto: nome e saldo su due righe, così il saldo non viene mai tagliato
@@ -122,8 +142,11 @@ export const Entry = {
   chooseCard(which, trigger) {
     const st = Entry.st;
     const cur = which === 'from' ? st.fromId : which === 'to' ? st.toId : st.cardId;
-    const titles = { from: 'Da quale carta?', to: 'Verso quale carta?', card: 'Scegli la carta' };
-    Picker.card({ title: titles[which], selected: cur, onlyMine: which === 'card', keep: which === 'card' ? (st.original && st.original.cardId) : null,
+    const titles = { from: st.mode === 'withdrawal' ? 'Da quale carta prelevi?' : 'Da quale carta?', to: 'Verso quale carta?', card: 'Scegli la carta' };
+    const o = st.original;
+    const keep = which === 'card' ? (o && o.cardId) : which === 'from' ? (o && o.fromCardId) : (o && o.toCardId);
+    Picker.card({ title: titles[which], selected: cur, onlyMine: which === 'card' || st.mode === 'withdrawal', keep,
+      includeCash: st.mode !== 'withdrawal', withdrawal: st.mode === 'withdrawal',
       exclude: which === 'to' ? st.fromId : which === 'from' ? st.toId : null, trigger,
       onPick: id => {
         if (which === 'from') { st.fromId = id; if (st.toId === id) st.toId = Entry.defaultTo(id); }
@@ -136,6 +159,12 @@ export const Entry = {
   setMode(m) {
     const st = Entry.st; if (st.mode === m) return;
     st.catByMode[st.mode] = st.categoryId;
+    const s = App.state;
+    if (m === 'withdrawal') {
+      const ok = id => { const c = Calc.card(s, id); return c && !c.archived && !c.shared && c.ownerUid === App.uid ? id : null; };
+      st.fromId = ok(st.fromId) || ok(st.cardId) || (Calc.myCards(s)[0] || {}).id || null;
+      st.toId = CASH_CARD_ID;
+    } else if (st.mode === 'withdrawal' && m === 'transfer') st.toId = Entry.defaultTo(st.fromId);
     st.mode = m; st.categoryId = st.catByMode[m] || null;
     Entry.error('');
     Entry.build();
@@ -200,14 +229,26 @@ export const Entry = {
     const st = Entry.st;
     const amountCents = Money.parse(st.buffer) || 0;
     const note = (st.note || '').trim();
+    if (st.mode === 'withdrawal') return { type: 'transfer', amountCents, fromCardId: st.fromId, toCardId: CASH_CARD_ID, date: st.date, note };
     return st.mode === 'transfer'
       ? { type: 'transfer', amountCents, fromCardId: st.fromId, toCardId: st.toId, date: st.date, note }
       : { type: st.mode, amountCents, cardId: st.cardId, categoryId: st.categoryId, date: st.date, note };
   },
   save() {
-    const st = Entry.st, s = App.state, today = App.today();
+    const st = Entry.st, today = App.today();
+    if (!st || st.busy) return;
     const draft = Entry.draft();
+    const wd = Calc.isWithdrawal(draft);
+    const s = wd ? Calc.withCash(App.state) : App.state;
     const errors = Calc.validateTx(s, draft, today, { uid: App.uid, original: st.original });
+    if (!errors.length && st.mode === 'withdrawal') {
+      const f = Calc.card(s, draft.fromCardId);
+      if (!f || f.shared || f.ownerUid !== App.uid) errors.push({ field: 'card', msg: 'Scegli una delle tue carte da cui prelevare.' });
+    }
+    if (!errors.length && (draft.type === 'expense' || draft.type === 'income')) {
+      const c = Calc.card(s, draft.cardId);
+      if (c && c.shared && !Calc.canUseForEntry(s, c, App.uid, st.original && st.original.cardId)) errors.push({ field: 'card', msg: 'Nei Contanti di casa non ci sono soldi: registra prima un prelievo.' });
+    }
     if (errors.length) {
       const e0 = errors[0];
       Entry.error(e0.msg, e0.field);
@@ -218,31 +259,51 @@ export const Entry = {
       }
       return;
     }
+    // primo prelievo: prima si crea (una volta sola) la carta Contanti di casa, poi si registra il movimento
+    if (wd && !Calc.cashCard(App.state)) {
+      st.busy = true;
+      const btn = $('#entry-save');
+      if (btn) { btn.setAttribute('aria-busy', 'true'); btn.disabled = true; btn.textContent = 'Preparo i Contanti di casa…'; }
+      ctx.actions.ensureCashCard().then(() => {
+        st.busy = false;
+        if (Entry.st === st) Entry.commit(draft);
+      }, err => {
+        st.busy = false;
+        if (btn) { btn.removeAttribute('aria-busy'); btn.disabled = false; btn.textContent = st.editing ? 'Salva modifiche' : 'Salva ' + NOUN[st.mode]; }
+        if (Entry.st === st) Entry.error(errorMessage(err), 'card');
+      });
+      return;
+    }
+    Entry.commit(draft);
+  },
+  commit(draft) {
+    const st = Entry.st, s = App.state;
     let msg;
     if (st.editing) {
       msg = ctx.actions.updateTx(st.original, draft) ? 'Modifiche salvate' : 'Nessuna modifica da salvare';
     } else {
       ctx.actions.addTx(draft);
-      if (draft.type === 'transfer') msg = 'Giroconto salvato: ' + Money.format(draft.amountCents) + ' da ' + Calc.cardName(s, draft.fromCardId) + ' a ' + Calc.cardName(s, draft.toCardId);
+      if (Calc.isWithdrawal(draft)) msg = 'Prelievo salvato: ' + Money.format(draft.amountCents) + ' da ' + Calc.cardName(s, draft.fromCardId) + ' ai Contanti di casa';
+      else if (draft.type === 'transfer') msg = 'Giroconto salvato: ' + Money.format(draft.amountCents) + ' da ' + Calc.cardName(s, draft.fromCardId) + ' a ' + Calc.cardName(s, draft.toCardId);
       else msg = (draft.type === 'expense' ? 'Spesa salvata: ' + Money.format(-draft.amountCents) : 'Ricarica salvata: ' + Money.format(draft.amountCents, { plus: true })) + ' su ' + Calc.cardName(s, draft.cardId);
     }
     const fc = Calc.card(s, draft.type === 'transfer' ? draft.fromCardId : draft.cardId);
-    if (!st.editing && fc && fc.ownerUid === App.uid && !fc.archived) App.sel = fc.id;
+    if (!st.editing && fc && !fc.archived && (fc.shared || fc.ownerUid === App.uid)) App.sel = fc.id;
     Modal.close($('#dlg-entry'));
     Toast.show(msg);
   },
   async remove() {
     const st = Entry.st, s = App.state, t = st.original; if (!t) return;
-    const noun = NOUN[t.type];
+    const m = modeOf(t), noun = NOUN[m];
     const v = TxView.describe(s, t, App.today());
     const ok = await Dialog.confirm({
-      title: t.type === 'transfer' ? 'Eliminare questo giroconto?' : 'Eliminare questa ' + noun + '?',
+      title: MASC[m] ? 'Eliminare questo ' + noun + '?' : 'Eliminare questa ' + noun + '?',
       message: 'Il saldo verrà ricalcolato su tutti e due i telefoni. L’operazione non si può annullare.',
       detail: v.title + ' · ' + v.amount + ' · ' + Dates.long(t.date), confirmText: 'Elimina', danger: true });
     if (!ok) return;
     Modal.close($('#dlg-entry'));
     ctx.actions.deleteTx(t);
-    Toast.show(Dates.cap(noun) + ' eliminat' + (t.type === 'transfer' ? 'o' : 'a'));
+    Toast.show(Dates.cap(noun) + ' eliminat' + (MASC[m] ? 'o' : 'a'));
   }
 };
 
@@ -253,11 +314,17 @@ export const Picker = {
     const order = PEOPLE.slice().sort((a, b) => (a.id === s.me ? -1 : b.id === s.me ? 1 : 0));
     const close = () => Modal.close(d);
     const body = h('div', { class: 'sheet-in' }, Modal.sheetHeader(o.title, 'sheet2-title', close));
+    const groups = [];
     for (const p of order) {
       if (o.onlyMine && p.id !== s.me) continue;
-      const cards = s.cards.filter(c => c.ownerId === p.id && (!c.archived || c.id === o.keep));
-      if (!cards.length) continue;
-      body.append(h('div', { class: 'pick-h' }, p.id === s.me ? 'Le tue carte' : 'Carte di ' + p.name));
+      const cards = s.cards.filter(c => !c.shared && c.ownerId === p.id && (!c.archived || c.id === o.keep));
+      if (cards.length) groups.push([p.id === s.me ? 'Le tue carte' : 'Carte di ' + p.name, cards]);
+    }
+    // Contanti di casa: solo se ci sono contanti (o se il movimento che si modifica li usa già)
+    const cash = Calc.cashCard(s);
+    if (o.includeCash && cash && (Calc.cashVisible(s) || cash.id === o.keep || cash.id === o.selected)) groups.push(['Di casa (condivisi)', [cash]]);
+    for (const [label, cards] of groups) {
+      body.append(h('div', { class: 'pick-h' }, label));
       for (const c of cards) {
         const isSel = c.id === o.selected, isEx = c.id === o.exclude;
         body.append(h('button', { class: 'pick', type: 'button', 'aria-pressed': String(isSel), disabled: isEx, 'data-card': c.id,
@@ -268,7 +335,8 @@ export const Picker = {
         isSel ? h('span', { class: 'ck' }, icon('check', 20, 2.4)) : null));
       }
     }
-    if (o.onlyMine) body.append(h('p', { class: 'hint mt12' }, 'Spese e ricariche si registrano solo sulle tue carte. Per spostare soldi verso le carte dell’altra persona usa il giroconto.'));
+    if (o.withdrawal) body.append(h('p', { class: 'hint mt12' }, 'Si preleva da una delle tue carte: i contanti finiscono nei Contanti di casa.'));
+    else if (o.onlyMine) body.append(h('p', { class: 'hint mt12' }, 'Spese e ricariche si registrano sulle tue carte o sui Contanti di casa (quando ci sono contanti). Per spostare soldi verso le carte dell’altra persona usa il giroconto.'));
     d.replaceChildren(body);
     Modal.open(d, o.trigger);
     const first = d.querySelector('.pick[aria-pressed="true"]') || d.querySelector('.pick:not([disabled])');

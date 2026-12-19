@@ -30,6 +30,16 @@ export const PERIODS = [
 
 export const TX_TYPES = ['expense', 'income', 'transfer'];
 export const TX_LABEL = { expense: 'Spesa', income: 'Ricarica', transfer: 'Giroconto' };
+/** Etichetta dei giroconti verso la carta Contanti (prelievi): stesso tipo 'transfer', riconosciuti dal destinatario. */
+export const WITHDRAWAL_LABEL = 'Prelievo';
+
+/**
+ * Carta "Contanti" di casa: UNA sola, condivisa da Alessandro e Giulia, con id fisso (creata al primo prelievo
+ * in una transazione, così due telefoni non creano doppioni). ownerUid è chi l'ha creata, solo per compatibilità
+ * con le regole Firestore; l'app la tratta come carta di famiglia (shared: true, nessun titolare).
+ */
+export const CASH_CARD_ID = 'contanti-casa';
+export const CASH_CARD = { name: 'Contanti', style: 'smeraldo' };
 
 /** Icone disponibili per le categorie (nomi validati quando si leggono dal database). */
 export const CAT_ICON_CHOICES = ['cart', 'home', 'bolt', 'car', 'heart', 'ticket', 'fork', 'shirt', 'kids', 'gift', 'tag', 'up', 'plusc', 'card', 'calendar', 'wallet', 'repeat', 'pencil'];

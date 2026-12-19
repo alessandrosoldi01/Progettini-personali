@@ -26,6 +26,10 @@ export function errorMessage(err) {
       return 'Gli stessi dati sono stati appena modificati dall’altro telefono: riprova.';
     case 'not-found':
       return 'Questo elemento non esiste più: forse è stato eliminato dall’altro telefono.';
+    case 'bdc/cash-denied':
+      return 'Non riesco a creare la carta Contanti di casa: le regole di Firebase non lo permettono. Pubblica le regole aggiornate (istruzioni in REGOLE-DA-PUBBLICARE.md) e riprova.';
+    case 'bdc/cash-offline':
+      return 'Per il primo prelievo serve la connessione: la carta Contanti di casa si crea online. Riprova quando sei connesso.';
     case 'bdc/person-taken':
       return 'Questa persona è già associata all’altro account.';
     case 'bdc/already-associated':
@@ -81,6 +85,25 @@ export function createActions({ repo, store, today, onError }) {
         if (rec && key) unhandle = { recId: rec.id, key };
       }
       track(repo.deleteTx(t.id, { unhandle, bumpLedger: Calc.needsLedgerBump([t.date], today()) }));
+    },
+
+    /**
+     * Prima di un prelievo: la carta Contanti di casa esiste? Se no la crea (transazione, serve la rete).
+     * Si aspetta l'esito; un rifiuto diventa un errore con un messaggio chiaro (mai un fallimento silenzioso).
+     */
+    async ensureCashCard() {
+      if (Calc.cashCard(st())) return false;
+      const p = repo.ensureCashCard(st().uid);
+      store.trackWrite(p);
+      try {
+        return await p;
+      } catch (err) {
+        const code = (err && err.code) || '';
+        const e = new Error(code);
+        e.code = code === 'permission-denied' ? 'bdc/cash-denied' : (code === 'unavailable' || code === 'deadline-exceeded') ? 'bdc/cash-offline' : code;
+        e.cause = err;
+        throw e;
+      }
     },
 
     /* ---------------- Carte (sempre dell'utente collegato) ---------------- */

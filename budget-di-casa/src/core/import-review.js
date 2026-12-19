@@ -5,6 +5,7 @@ import { Calc } from './calc.js';
 import { Dates } from './dates.js';
 import { Money } from './money.js';
 import { descSim, norm } from './ocr-parse.js';
+import { CASH_CARD_ID } from './constants.js';
 
 /* Parole che non dicono nulla sul negozio (metodo di pagamento, forme societarie, località generiche). */
 const STOP = new Set(['pagamento', 'pagam', 'pagamenti', 'apple', 'pay', 'google', 'samsung', 'nfc', 'pos', 'carta', 'mastercard', 'maestro',
@@ -97,6 +98,16 @@ export const ImportReview = {
     const toks = tokensOf(name).filter(t => !['conto', 'card', 'carta', 'prepagata'].includes(t)).sort((a, b) => b.length - a.length);
     return toks[0] && toks[0].length >= 4 ? toks[0] : null;
   },
+  /**
+   * Prelievo al bancomat (uscita): "UniCredit Atm n.1234", "Prelievo Atm", "Prelevamento", "Prelievo contanti",
+   * "Bancomat" da solo. "Pagamento Pos Bancomat" / PagoBancomat sono acquisti con la carta, non prelievi.
+   */
+  isWithdrawalLike(desc, method, sign) {
+    if (!(sign < 0)) return false;
+    const n = norm(desc + ' ' + (method || ''));
+    if (/\batm\b|\bprel(?:ie|e)v|\bcash\s?(?:point|withdrawal)\b|\bcontanti\b/.test(n)) return true;
+    return /\bbancomat\b/.test(n) && !/pagament|\bpos\b|acquist|\bnfc\b|apple|google/.test(n);
+  },
   isTransferLike(desc, method, sign, peerName) {
     const n = norm(desc + ' ' + (method || ''));
     if (/disposizione\s+impartit|giro\s?conto|trasferiment|giro\s+fondi/.test(n)) return true;
@@ -149,12 +160,14 @@ export const ImportReview = {
   item(r, i, ctx) {
     const { state, cardId, format, index } = ctx;
     const peer = ImportReview.peerCard(state, cardId, format);
-    const transferLike = ImportReview.isTransferLike(r.desc, r.methodText || r.method, r.sign, peer ? Calc.cardName(state, peer) : null);
+    const withdrawal = ImportReview.isWithdrawalLike(r.desc, r.methodText || r.method, r.sign);
+    const transferLike = withdrawal || ImportReview.isTransferLike(r.desc, r.methodText || r.method, r.sign, peer ? Calc.cardName(state, peer) : null);
     const it = {
       key: 'r' + (++seq), row: r,
       date: r.date, desc: r.desc, note: r.method || '', cents: r.cents, sign: r.sign,
       type: transferLike ? 'transfer' : r.sign < 0 ? 'expense' : 'income',
-      peerId: transferLike ? peer : null,
+      peerId: withdrawal ? CASH_CARD_ID : transferLike ? peer : null,
+      withdrawal,
       cat: { expense: ImportReview.suggestCategory(state, index, r.desc, 'expense'), income: ImportReview.suggestCategory(state, index, r.desc, 'income') },
       proposed: transferLike, answered: false,
       checks: { amount: !!r.amountCheck, date: !!r.dateCheck, sign: !!r.signCheck },
@@ -205,14 +218,14 @@ export const ImportReview = {
       const m = it.match;
       if (m) {
         const what = m.note ? '«' + firstPart(m.note) + '»' : (m.type === 'transfer' ? 'un giroconto' : Calc.categoryName(state, m.categoryId));
-        if (it.status === 'dup') it.statusMsg = m.type === 'transfer' ? 'Già registrato come giroconto' + (m.date !== it.date ? ' il ' + Dates.short(m.date) : '') : 'Già inserita';
+        if (it.status === 'dup') it.statusMsg = m.type === 'transfer' ? (Calc.isWithdrawal(m) ? 'Già registrato come prelievo' : 'Già registrato come giroconto') + (m.date !== it.date ? ' il ' + Dates.short(m.date) : '') : 'Già inserita';
         else if (m.amountCents !== it.cents) it.statusMsg = 'Forse già inserita con un altro importo (' + Money.format(m.amountCents) + '): ' + what;
         else it.statusMsg = (m.type === 'transfer' ? 'Forse già registrato come giroconto: ' : 'Forse già inserita: ') + what + (m.date !== it.date ? ' del ' + Dates.short(m.date) : '');
       }
       if (!usable(it)) continue;
       if (it.date < (state.windowStart || '') && !state.history) it.old = true;
       // giroconto registrato separatamente sull'altra carta (es. ricarica già importata da Buddy)
-      if (!it.status && it.type === 'transfer' && it.peerId) {
+      if (!it.status && it.type === 'transfer' && it.peerId && it.peerId !== CASH_CARD_ID) {
         const out = it.sign < 0;
         const other = all.find(t => t.type === (out ? 'income' : 'expense') && t.cardId === it.peerId && t.amountCents === it.cents && Math.abs(Dates.diffDays(t.date, it.date)) <= 3);
         if (other) {
@@ -227,6 +240,7 @@ export const ImportReview = {
   /**
    * Proposta: le spese nuove sì; già inserite ed entrate no. I possibili giroconti si includono con un tocco
    * ("Sì, è un giroconto" / "No, è una spesa"): "Disposizione impartita" vale per qualsiasi bonifico.
+   * Lo stesso per i possibili prelievi ("Sì, è un prelievo" / "No, è una spesa"): giroconto verso i Contanti di casa.
    */
   defaultSelected(it) {
     if (it.status || it.type === 'transfer') return false;

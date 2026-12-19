@@ -1,5 +1,4 @@
 /* CSV per Excel/Numbers in italiano: separatore ";", importi con la virgola, UTF-8 con BOM. Funzioni pure. */
-import { TX_LABEL } from './constants.js';
 import { Money } from './money.js';
 import { Dates } from './dates.js';
 import { Calc } from './calc.js';
@@ -29,7 +28,7 @@ export const Csv = {
       }
       const l = cy.label(t.date);
       lines.push([
-        Dates.ddmmyyyy(t.date), Csv.text(TX_LABEL[t.type]), Csv.text(owner), Csv.text(card), Csv.text(cat),
+        Dates.ddmmyyyy(t.date), Csv.text(Calc.txLabel(t)), Csv.text(owner), Csv.text(card), Csv.text(cat),
         Csv.text(t.note || ''), amount, Csv.text(from), Csv.text(to), Csv.text(Dates.monthLabel(l.y, l.m)),
         Csv.text(Calc.personName(Calc.txAuthor(state, t)))
       ].join(';'));

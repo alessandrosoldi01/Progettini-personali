@@ -132,3 +132,61 @@ test('"Chi sei?": una persona per account, mai la stessa per due account', async
   await assertSucceeds(ra.claimProfile(A, 'ale')); // ripetere la stessa scelta è innocuo
   await assertFails(createRepo(dbOf(X)).claimProfile(X, 'giu'));
 });
+
+/* ---------------- Contanti di casa (carta condivisa, 1.3.0) ---------------- */
+test('Contanti di casa: una sola carta condivisa, usabile da entrambi, non eliminabile', async () => {
+  const a = dbOf(A), g = dbOf(G), x = dbOf(X);
+  const ra = createRepo(a), rg = createRepo(g);
+  await assertFails(createRepo(x).ensureCashCard(X));
+  // creazione idempotente: il primo la crea, il secondo la trova già
+  assert.equal(await ra.ensureCashCard(A), true);
+  assert.equal(await rg.ensureCashCard(G), false);
+  const snap = await getDoc(doc(a, 'cards/contanti-casa'));
+  assert.equal(snap.data().ownerUid, A);
+  assert.equal(snap.data().shared, true);
+  // entrambi la possono aggiornare (es. nome/stile), ma non cambiarne titolare, natura o saldo iniziale
+  await assertSucceeds(updateDoc(doc(g, 'cards/contanti-casa'), { style: 'notte' }));
+  await assertFails(updateDoc(doc(g, 'cards/contanti-casa'), { ownerUid: G }));
+  await assertFails(updateDoc(doc(a, 'cards/contanti-casa'), { shared: false }));
+  await assertFails(updateDoc(doc(g, 'cards/contanti-casa'), { initialCents: 100000 }));
+  await assertFails(updateDoc(doc(x, 'cards/contanti-casa'), { style: 'aurora' }));
+  await assertFails(deleteDoc(doc(a, 'cards/contanti-casa')));
+  await assertFails(deleteDoc(doc(g, 'cards/contanti-casa')));
+  // movimenti: A preleva dalla sua carta, G spende in contanti; ognuno resta autore dei suoi
+  await assertSucceeds(setDoc(doc(a, 'transactions/w1'), tx(A, { type: 'transfer', cardId: null, categoryId: null, fromCardId: 'ca', toCardId: 'contanti-casa', amountCents: 10000 })));
+  await assertSucceeds(setDoc(doc(g, 'transactions/c1'), tx(G, { cardId: 'contanti-casa', amountCents: 3000 })));
+  await assertFails(updateDoc(doc(a, 'transactions/c1'), { amountCents: 1 }));
+  await assertFails(deleteDoc(doc(g, 'transactions/w1')));
+});
+
+test('Contanti di casa: nessun\'altra carta può dichiararsi condivisa o nascere con saldo iniziale', async () => {
+  const a = dbOf(A), g = dbOf(G);
+  await assertFails(setDoc(doc(a, 'cards/finta'), card(A, 'ale', { shared: true })));
+  await assertFails(updateDoc(doc(a, 'cards/ca'), { shared: true }));
+  await assertFails(setDoc(doc(a, 'cards/contanti-casa'), card(A, null, { shared: true, initialCents: 5000 })));
+  await assertFails(setDoc(doc(a, 'cards/contanti-casa'), card(G, null, { shared: true, initialCents: 0 })));
+  await assertFails(setDoc(doc(a, 'cards/contanti-casa'), card(A, null, { initialCents: 0 })));
+  await assertSucceeds(setDoc(doc(g, 'cards/contanti-casa'), Model.cashCardDoc(G)));
+});
+
+test('Contanti di casa: funziona anche con le regole della versione 1.2.0 (senza ripubblicarle)', async () => {
+  // regole precedenti: la carta la crea chi preleva per primo (ownerUid = suo uid), i movimenti hanno createdBy
+  const old = (await rulesWith(A, G))
+    .replace(/\/\/ Carta "Contanti di casa"[\s\S]*?match \/cards\/\{id\} \{[\s\S]*?\n    \}\n/, `match /cards/{id} {
+      allow read: if isFamily();
+      allow create: if isFamily() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isFamily() && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if isFamily() && resource.data.ownerUid == request.auth.uid;
+    }
+`);
+  assert.ok(!old.includes('isCashId(id)'), 'sostituzione delle regole di prova non riuscita');
+  const env2 = await initializeTestEnvironment({ projectId: PROJECT_ID + '-old', firestore: { host: '127.0.0.1', port: 8080, rules: old } });
+  try {
+    await env2.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'cards/ca'), card(A, 'ale')); });
+    const a = env2.authenticatedContext(A).firestore(), g = env2.authenticatedContext(G).firestore();
+    assert.equal(await createRepo(a).ensureCashCard(A), true);
+    assert.equal(await createRepo(g).ensureCashCard(G), false);
+    await assertSucceeds(setDoc(doc(a, 'transactions/w1'), tx(A, { type: 'transfer', cardId: null, categoryId: null, fromCardId: 'ca', toCardId: 'contanti-casa', amountCents: 10000 })));
+    await assertSucceeds(setDoc(doc(g, 'transactions/c1'), tx(G, { cardId: 'contanti-casa', amountCents: 3000 })));
+  } finally { await env2.clearFirestore(); await env2.cleanup(); }
+});

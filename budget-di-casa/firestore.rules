@@ -12,8 +12,13 @@ rules_version = '2';
 // Riassunto:
 // - lettura di tutto solo ai due account autorizzati;
 // - cards: crea/modifica/elimina solo il titolare (ownerUid == utente collegato);
+//   eccezione: la carta "Contanti di casa" (id fisso 'contanti-casa', shared: true) è di entrambi:
+//   la crea chi fa il primo prelievo (ownerUid = suo uid, saldo iniziale 0), poi la possono aggiornare
+//   tutti e due (senza cambiare ownerUid, shared e saldo iniziale) e nessuno la può eliminare;
+//   nessun'altra carta può dichiararsi condivisa;
 // - transactions: crea solo chi le registra (createdBy == utente collegato),
-//   modifica/elimina solo chi le ha create;
+//   modifica/elimina solo chi le ha create (vale anche per i movimenti sui Contanti di casa:
+//   ognuno registra i suoi prelievi e le sue spese in contanti);
 // - categories, budget, recurring, settings: scrivibili da entrambi.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -23,13 +28,29 @@ service cloud.firestore {
         && (request.auth.uid == 'UID_ALESSANDRO' || request.auth.uid == 'UID_GIULIA');
     }
 
+    // Carta "Contanti di casa": l'unica condivisa, con id fisso.
+    function isCashId(id) {
+      return id == 'contanti-casa';
+    }
+
     match /cards/{id} {
       allow read: if isFamily();
-      allow create: if isFamily() && request.resource.data.ownerUid == request.auth.uid;
+      allow create: if isFamily()
+        && request.resource.data.ownerUid == request.auth.uid
+        && (isCashId(id)
+          ? (request.resource.data.shared == true
+            && request.resource.data.initialCents == 0
+            && request.resource.data.archived == false)
+          : request.resource.data.get('shared', false) == false);
       allow update: if isFamily()
-        && resource.data.ownerUid == request.auth.uid
-        && request.resource.data.ownerUid == request.auth.uid;
-      allow delete: if isFamily() && resource.data.ownerUid == request.auth.uid;
+        && (isCashId(id)
+          ? (request.resource.data.shared == true
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.initialCents == resource.data.initialCents)
+          : (resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.get('shared', false) == false));
+      allow delete: if isFamily() && !isCashId(id) && resource.data.ownerUid == request.auth.uid;
     }
 
     match /transactions/{id} {

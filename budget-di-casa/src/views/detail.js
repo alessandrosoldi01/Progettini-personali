@@ -6,7 +6,6 @@ import { Modal } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
-import { TX_LABEL } from '../core/constants.js';
 import { App } from '../app.js';
 
 const row = (label, value) => h('div', { class: 'drow' }, h('dt', null, label), h('dd', null, value));
@@ -19,15 +18,15 @@ export const Detail = {
     const authorName = Calc.personName(author) || 'l’altra persona';
     const l = cy.label(t.date);
     const amount = t.type === 'expense' ? Money.format(-t.amountCents) : t.type === 'income' ? Money.format(t.amountCents, { plus: true }) : Money.format(t.amountCents);
-    const owner = id => { const c = Calc.card(s, id); return c && c.ownerId ? ' (' + Calc.personName(c.ownerId) + ')' : ''; };
+    const owner = id => { const c = Calc.card(s, id); return c && c.shared ? ' (di casa)' : c && c.ownerId ? ' (' + Calc.personName(c.ownerId) + ')' : ''; };
     const rows = [row('Data', Dates.long(t.date)), row('Mese di budget', cy.name(l.y, l.m))];
     if (t.type === 'transfer') rows.push(row('Da', Calc.cardName(s, t.fromCardId) + owner(t.fromCardId)), row('A', Calc.cardName(s, t.toCardId) + owner(t.toCardId)));
     else rows.push(row('Carta', Calc.cardName(s, t.cardId) + owner(t.cardId)), row('Categoria', Calc.categoryName(s, t.categoryId)));
     if (t.note) rows.push(row('Nota', t.note));
     const masc = t.type === 'transfer';
     rows.push(row(masc ? 'Registrato da' : 'Registrata da', authorName));
-    const noun = masc ? 'questo giroconto' : t.type === 'income' ? 'questa ricarica' : 'questa spesa';
-    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader(TX_LABEL[t.type], 'sheet-title', close),
+    const noun = masc ? (Calc.isWithdrawal(t) ? 'questo prelievo' : 'questo giroconto') : t.type === 'income' ? 'questa ricarica' : 'questa spesa';
+    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader(Calc.txLabel(t), 'sheet-title', close),
       h('div', { class: 'dbig num' + (t.type === 'income' ? ' pos' : '') }, amount),
       h('dl', { class: 'dlist' }, rows),
       h('div', { class: 'dnote' }, icon('lock', 18, 2), h('span', null, (masc ? 'Registrato da ' : 'Registrata da ') + authorName + ': solo ' + (author ? Calc.personName(author) : 'chi l’ha registrato') + ' può modificare o eliminare ' + noun + '.'))));
@@ -38,7 +37,7 @@ export const Detail = {
   card(c, trigger) {
     const s = App.state, d = $('#dlg-sheet');
     const close = () => Modal.close(d);
-    const owner = Calc.personName(c.ownerId) || 'l’altra persona';
+    const owner = c.shared ? 'Alessandro e Giulia' : (Calc.personName(c.ownerId) || 'l’altra persona');
     const bal = Calc.cardBalance(c, s.transactions, s.preSums);
     const preview = h('div', { class: 'preview', 'aria-hidden': 'true' },
       h('div', { class: 'wback cb-' + c.style }),
@@ -48,10 +47,13 @@ export const Detail = {
     const rows = [row('Titolare', owner), row('Saldo attuale', Money.format(bal)), row('Saldo iniziale', Money.format(c.initialCents))];
     if (c.last4) rows.push(row('Ultime 4 cifre', c.last4));
     if (c.archived) rows.push(row('Stato', 'Archiviata'));
-    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader('Carta di ' + owner, 'sheet-title', close),
+    const lock = c.shared
+      ? 'Contanti di casa, condivisi: entrambi possono prelevare, spendere in contanti e rimetterli in banca con un giroconto. Ogni movimento resta di chi l’ha registrato. La carta si vede in Home finché ci sono contanti.'
+      : 'Solo ' + owner + ' può modificare questa carta. Puoi usarla nei giroconti e vedere tutti i suoi movimenti.';
+    d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader(c.shared ? 'Contanti di casa' : 'Carta di ' + owner, 'sheet-title', close),
       preview,
       h('dl', { class: 'dlist' }, rows),
-      h('div', { class: 'dnote' }, icon('lock', 18, 2), h('span', null, 'Solo ' + owner + ' può modificare questa carta. Puoi usarla nei giroconti e vedere tutti i suoi movimenti.')),
+      h('div', { class: 'dnote' }, icon(c.shared ? 'info' : 'lock', 18, 2), h('span', null, lock)),
       h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg', type: 'button', id: 'detail-card-txs', onclick: () => {
         close();
         App.filters = Object.assign(Calc.defaultFilters(), { cardId: c.id, period: 'all' });

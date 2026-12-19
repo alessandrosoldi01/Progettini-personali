@@ -2,7 +2,7 @@
    Tutti i dati letti sono trattati come NON fidati: tipi, lunghezze e valori vengono controllati,
    e un documento malformato viene scartato (o normalizzato) invece di rompere l'app.
    Funzioni pure: nessuna dipendenza da Firebase. */
-import { MAX_CENTS, PERSON_IDS, CARD_STYLE_IDS, CAT_ICON_CHOICES, TX_TYPES, SETTINGS_DOCS, DEFAULT_CYCLE_START, RECURRING_HANDLED_KEEP } from './constants.js';
+import { CASH_CARD_ID, CASH_CARD, MAX_CENTS, PERSON_IDS, CARD_STYLE_IDS, CAT_ICON_CHOICES, TX_TYPES, SETTINGS_DOCS, DEFAULT_CYCLE_START, RECURRING_HANDLED_KEEP } from './constants.js';
 import { Dates } from './dates.js';
 import { normalizeStart, cleanOverrides } from './cycle.js';
 
@@ -31,9 +31,11 @@ export const Model = {
     const name = Model.str(d.name, 40);
     if (!name) return null;
     const last4 = typeof d.last4 === 'string' && /^\d{4}$/.test(d.last4) ? d.last4 : '';
+    // la carta Contanti condivisa vale solo con il suo id fisso: un flag "shared" altrove si ignora
+    const shared = id === CASH_CARD_ID && d.shared === true;
     return {
-      id, ownerUid: d.ownerUid,
-      ownerId: Model.personOf(profiles, d.ownerUid) || Model.personId(d.ownerId),
+      id, ownerUid: d.ownerUid, shared,
+      ownerId: shared ? null : (Model.personOf(profiles, d.ownerUid) || Model.personId(d.ownerId)),
       name, style: CARD_STYLE_IDS.includes(d.style) ? d.style : 'aurora', last4,
       initialCents: Model.cents(d.initialCents) ?? 0,
       archived: d.archived === true,
@@ -166,6 +168,10 @@ export const Model = {
   },
   cardDoc(card, uid, personId) {
     return { ownerUid: uid, ownerId: personId, name: Model.str(card.name, 40), style: card.style, last4: card.last4 || '', initialCents: card.initialCents, archived: !!card.archived, ...(Number.isFinite(card.order) ? { order: card.order } : {}) };
+  },
+  /** Carta Contanti condivisa (creata una volta sola, vedi repo.ensureCashCard). ownerUid = chi la crea (regole). */
+  cashCardDoc(uid) {
+    return { shared: true, ownerUid: uid, name: CASH_CARD.name, style: CASH_CARD.style, last4: '', initialCents: 0, archived: false };
   },
   categoryDoc(cat) {
     return { name: Model.str(cat.name, 30), icon: cat.icon, kind: cat.kind, archived: !!cat.archived, order: Number.isFinite(cat.order) ? cat.order : 1000 };

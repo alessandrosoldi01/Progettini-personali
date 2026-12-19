@@ -108,6 +108,14 @@ svg{flex:none}
 .wcard-bal{font-size:38px;font-weight:700;letter-spacing:-1px;line-height:1.12;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:48px}
 .wcard-bal.sm{font-size:31px}
 .wcard-own{font-size:13px;margin-top:2px}
+.wcard-tag{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:13px;font-weight:700;padding:3px 10px;border-radius:12px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35)}
+.wcard-warn{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px;font-weight:600;padding:4px 10px;border-radius:10px;background:rgba(0,0,0,.42);width:max-content;max-width:100%}
+.cash-box .cash-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--rb);font-size:15px}
+.cash-box .box-h{margin-bottom:4px}
+.cash-box .box-h + .cash-row{border-top:0}
+.cash-box .cash-row b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cash-box .cash-sub{padding-left:14px;color:var(--muted);font-size:14px}
+.cash-box .cash-neg b{color:var(--danger)}
 .wcard-edit{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.16);color:#FFFFFF;display:flex;align-items:center;justify-content:center;padding:0;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .wadd{position:absolute;left:0;right:0;top:20px;height:204px;border-radius:var(--rad);border:2px dashed var(--rb);background:var(--row);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:600;width:100%}
 .wadd .ic{width:52px;height:52px;border-radius:26px;background:var(--chip);color:var(--accent-ink);display:flex;align-items:center;justify-content:center}
@@ -289,6 +297,9 @@ dialog.alert[open] .alert-in{animation:pop .22s var(--ease)}
 .alert-btns .btn{flex:1}
 /* ---------- Entry (aggiungi spesa) ---------- */
 .seg.entry-type{margin-top:4px}
+.seg.entry-type button{font-size:14px;padding:0 4px}
+.cardchip.static{cursor:default}
+.wd-hint{margin:8px 20px 0}
 .amount{text-align:center;font-size:56px;font-weight:700;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1.15;margin:6px 0 0;white-space:nowrap;min-height:64px}
 .amount.m{font-size:46px}.amount.s{font-size:38px;letter-spacing:-1px}
 .amount .ghost{color:var(--muted);opacity:.75}

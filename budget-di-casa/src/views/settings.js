@@ -92,13 +92,13 @@ export const Settings = {
       const mine = Calc.canEditCard(c, App.uid);
       return item({ onclick: e => (mine ? Editors.card(c, e.currentTarget) : Detail.card(c, e.currentTarget)), attrs: { 'data-fk': 'set-card:' + c.id } },
         h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
-        h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name, mine ? null : h('span', { class: 'ro' }, icon('lock', 12, 2.4), 'sola lettura')),
-          h('span', { class: 'gs' }, Calc.personName(c.ownerId) + (c.last4 ? ' · •••• ' + c.last4 : '') + (c.archived ? ' · archiviata' : ''))),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name, mine || c.shared ? null : h('span', { class: 'ro' }, icon('lock', 12, 2.4), 'sola lettura')),
+          h('span', { class: 'gs' }, (c.shared ? 'Di casa · condivisi' : Calc.personName(c.ownerId)) + (c.last4 ? ' · •••• ' + c.last4 : '') + (c.archived ? ' · archiviata' : ''))),
         h('span', { class: 'gv' }, Money.format(Calc.cardBalance(c, s.transactions, s.preSums))), chev());
     };
-    const mineActive = s.cards.filter(c => !c.archived && c.ownerUid === App.uid);
-    const othersActive = s.cards.filter(c => !c.archived && c.ownerUid !== App.uid);
-    const archived = s.cards.filter(c => c.archived);
+    const mineActive = s.cards.filter(c => !c.archived && !c.shared && c.ownerUid === App.uid);
+    const othersActive = s.cards.filter(c => !c.archived && !c.shared && c.ownerUid !== App.uid).concat(Calc.cashVisible(s) ? [Calc.cashCard(s)] : []);
+    const archived = s.cards.filter(c => c.archived && !c.shared);
     view.append(group('sec-cards', 'Carte',
       h('div', { class: 'glist' }, mineActive.map(cardItem),
         item({ cls: 'accent', onclick: e => Editors.card(null, e.currentTarget), attrs: { id: 'btn-new-card' } }, icon('plus', 20, 2.2), h('span', { class: 'gl' }, 'Aggiungi carta'))),

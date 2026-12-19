@@ -1,4 +1,4 @@
-/* Home personale: le proprie carte (wallet), azioni rapide, ricorrenti da confermare, ultimi movimenti. */
+/* Home personale: le proprie carte (wallet) e, finché ci sono contanti, i Contanti di casa (condivisi), azioni rapide, ricorrenti da confermare, ultimi movimenti. */
 import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
@@ -17,7 +17,8 @@ let importView = null; // modulo dell'importazione da screenshot, caricato al pr
 export const Home = {
   render() {
     const s = App.state, me = s.me, person = Calc.person(me), today = App.today(), cy = App.cy();
-    const cards = Calc.myCards(s);
+    const own = Calc.myCards(s);
+    const cards = Calc.walletCards(s);
     if (!cards.some(c => c.id === App.sel)) App.sel = cards.length ? cards[0].id : null;
     const view = h('div', { class: 'view view-home' });
     view.append(h('header', { class: 'hdr' },
@@ -27,7 +28,7 @@ export const Home = {
     const tot = h('strong', { class: 'num', id: 'home-total' });
     Anim.money(tot, 'ptotal:' + me, Calc.personTotal(s, me), { fromZero: App.animateCards });
     view.append(h('p', { class: 'ptotal' }, h('span', null, 'Totale personale'), tot,
-      h('span', null, '· ' + cards.length + (cards.length === 1 ? ' carta' : ' carte'))));
+      h('span', null, '· ' + own.length + (own.length === 1 ? ' carta' : ' carte'))));
     const note = balanceNote(s); if (note) view.append(note);
     // wallet
     const wallet = h('div', { class: 'wallet', id: 'wallet', role: 'region', 'aria-roledescription': 'carosello', 'aria-label': 'Le tue carte: scorri per cambiare carta' });
@@ -47,9 +48,10 @@ export const Home = {
       h('button', { class: 'btn btn-lg f1', type: 'button', id: 'btn-add-income', 'data-fk': 'add-income', onclick: e => Entry.open({ mode: 'income', cardId: sel(), trigger: e.currentTarget }) }, 'Ricarica')));
     view.append(h('div', { class: 'pills' },
       h('button', { class: 'pill', type: 'button', id: 'btn-transfer', 'data-fk': 'transfer', onclick: e => Entry.open({ mode: 'transfer', fromId: sel(), trigger: e.currentTarget }) }, icon('swap', 18), 'Giroconto'),
+      own.length ? h('button', { class: 'pill', type: 'button', id: 'btn-withdraw', 'data-fk': 'withdraw', onclick: e => Entry.open({ mode: 'withdrawal', fromId: sel(), trigger: e.currentTarget }) }, icon('wallet', 18), 'Prelievo') : null,
       h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', 18), 'Importa da screenshot'),
       h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', 18), 'Gestisci carte'),
-      cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', 18), 'Riordina') : null));
+      own.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', 18), 'Riordina') : null));
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
     // movimenti della carta selezionata
@@ -65,6 +67,7 @@ export const Home = {
     const balEl = h('div', { class: 'wcard-bal' });
     Anim.money(balEl, 'bal:' + c.id, bal, { fromZero: App.animateCards });
     if (Money.format(bal).length > 11) balEl.classList.add('sm');
+    if (c.shared) return Home.cashSlide(c, i, n, bal, balEl);
     return h('div', { class: 'slide', 'data-card': c.id, role: 'group', 'aria-roledescription': 'carta', 'aria-label': c.name + ', ' + (i + 1) + ' di ' + n },
       h('div', { class: 'wback cb-' + c.style, 'aria-hidden': 'true' }),
       h('div', { class: 'wcard cs-' + c.style },
@@ -73,13 +76,25 @@ export const Home = {
         h('div', null, h('div', { class: 'wcard-lbl' }, 'Saldo disponibile'), balEl),
         h('button', { class: 'wcard-edit', type: 'button', 'aria-label': 'Modifica carta ' + c.name, 'data-fk': 'edit-card:' + c.id, onclick: e => Editors.card(c, e.currentTarget) }, icon('pencil', 18, 2))));
   },
+  /** Contanti di casa: carta condivisa, senza titolare né modifica; avviso se il saldo è negativo. */
+  cashSlide(c, i, n, bal, balEl) {
+    const other = Calc.otherPerson(App.state.me);
+    const neg = bal < 0;
+    return h('div', { class: 'slide', 'data-card': c.id, role: 'group', 'aria-roledescription': 'carta', 'aria-label': 'Contanti di casa, condivisi, ' + (i + 1) + ' di ' + n },
+      h('div', { class: 'wback cb-' + c.style, 'aria-hidden': 'true' }),
+      h('div', { class: 'wcard wcash cs-' + c.style },
+        h('div', { class: 'wcard-top' }, h('span', { class: 'wcard-name' }, c.name),
+          h('span', { class: 'wcard-tag' }, icon('wallet', 14, 2.2), 'Di casa')),
+        h('div', null, h('div', { class: 'wcard-lbl' }, neg ? 'Saldo negativo' : 'Contanti disponibili · con ' + (other ? other.name : 'l’altra persona')), balEl,
+          neg ? h('div', { class: 'wcard-warn', id: 'cash-neg', role: 'note' }, icon('alert', 14, 2.4), 'Spesi più contanti di quelli prelevati: controlla i movimenti') : null)));
+  },
   step(wallet) {
     const a = wallet.children[0], b = wallet.children[1];
     return a && b ? b.offsetLeft - a.offsetLeft : wallet.clientWidth || 1;
   },
   mounted() {
     const wallet = $('#wallet'); if (!wallet) return;
-    const cards = Calc.myCards(App.state);
+    const cards = Calc.walletCards(App.state);
     const idx = Math.max(0, cards.findIndex(c => c.id === App.sel));
     wallet.scrollLeft = idx * Home.step(wallet);
     let timer = null;
@@ -89,7 +104,7 @@ export const Home = {
   },
   syncFromScroll() {
     const wallet = $('#wallet'); if (!wallet) return;
-    const cards = Calc.myCards(App.state);
+    const cards = Calc.walletCards(App.state);
     const i = Math.max(0, Math.min(cards.length, Math.round(wallet.scrollLeft / Home.step(wallet))));
     Home.updatePager(i);
     if (i < cards.length && cards[i].id !== App.sel) { App.sel = cards[i].id; Home.renderTxs(); }

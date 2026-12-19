@@ -143,6 +143,12 @@ export const TxView = {
     const rel = Dates.rel(t.date, today);
     if (t.type === 'transfer') {
       const fromN = Calc.cardName(s, t.fromCardId), toN = Calc.cardName(s, t.toCardId);
+      if (Calc.isWithdrawal(t)) {
+        const into = c.cardId === t.toCardId;
+        return { icon: 'wallet', neutral: true, title: t.note || 'Prelievo', cls: 'neutral',
+          sub: c.cardId ? (into ? 'Prelievo da ' + fromN : 'Prelievo in contanti') + ' · ' + rel : 'Prelievo · ' + fromN + ' → ' + toN,
+          amount: c.cardId ? Money.format(into ? t.amountCents : -t.amountCents, { plus: true }) : Money.format(t.amountCents) };
+      }
       if (c.cardId) {
         const out = t.fromCardId === c.cardId;
         return { icon: 'swap', neutral: true, title: t.note || 'Giroconto', cls: 'neutral',

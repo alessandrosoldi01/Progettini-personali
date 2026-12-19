@@ -102,3 +102,10 @@ export async function adminList(collection) {
   };
   return (j.documents || []).map(d => ({ id: d.name.split('/').pop(), data: Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, fromValue(v)])) }));
 }
+
+/** Elimina un documento direttamente (senza regole), per preparare scenari particolari. */
+export async function adminDelete(collection, id) {
+  const url = FIRESTORE + '/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + collection + '/' + encodeURIComponent(id);
+  const res = await fetch(url, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  if (!res.ok) throw new Error('Eliminazione admin fallita: ' + res.status + ' ' + await res.text());
+}

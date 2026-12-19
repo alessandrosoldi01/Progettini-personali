@@ -8,7 +8,7 @@ import {
   collection, doc, query, where, onSnapshot, getDocs, setDoc, updateDoc, writeBatch, runTransaction,
   serverTimestamp, increment, deleteField
 } from 'firebase/firestore';
-import { DEFAULT_CATEGORIES, SETTINGS_DOCS } from '../core/constants.js';
+import { DEFAULT_CATEGORIES, SETTINGS_DOCS, CASH_CARD_ID } from '../core/constants.js';
 import { Model } from '../core/model.js';
 
 const COL = { cards: 'cards', tx: 'transactions', categories: 'categories', budget: 'budget', recurring: 'recurring', settings: 'settings' };
@@ -102,6 +102,21 @@ export function createRepo(db) {
       const b = writeBatch(db);
       for (const p of patches) b.update(ref(COL.cards, p.id), { order: p.order, updatedAt: now() });
       return b.commit();
+    },
+
+    /**
+     * Carta Contanti di casa (condivisa): id fisso, creata in una transazione solo se manca. Se i due telefoni
+     * fanno il primo prelievo nello stesso momento, la seconda transazione la trova già e non scrive nulla.
+     * Serve la rete (come "Chi sei?"). Restituisce true se l'ha creata questo telefono.
+     */
+    ensureCashCard(uid) {
+      const r = ref(COL.cards, CASH_CARD_ID);
+      return runTransaction(db, async t => {
+        const snap = await t.get(r);
+        if (snap.exists()) return false;
+        t.set(r, Object.assign(Model.cashCardDoc(uid), { createdAt: now(), updatedAt: now() }));
+        return true;
+      });
     },
 
     /* ---------------- Categorie ---------------- */
