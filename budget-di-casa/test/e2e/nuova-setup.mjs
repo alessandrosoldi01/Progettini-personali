@@ -66,3 +66,22 @@ export const setLook = async (page, look, skin) => {
   await page.click('[data-lookbtn="' + look + '"]');
   if (skin) await page.click('[data-skinbtn="' + skin + '"]');
 };
+/** Difetti visibili della finestra aperta (o della pagina): sbordi, testi tagliati, tasti piccoli, contrasti bassi. */
+export const measure = page => page.evaluate(() => {
+  const all = Array.from(document.querySelectorAll('dialog[open]')), d = document.querySelector('#dlg-alert[open]') || all[all.length - 1] || document.getElementById('main'), out = [], W = document.documentElement.clientWidth;
+  const box = d.querySelector('.sheet-in, .alert-in, .full-in') || d;
+  if (box.scrollWidth > box.clientWidth + 1) out.push('sbordo ' + box.scrollWidth + '>' + box.clientWidth);
+  for (const b of d.querySelectorAll('button, .inp, textarea')) { const r = b.getBoundingClientRect(); if (r.width && (r.height < 43.5 || r.width < 40)) out.push('piccolo ' + (b.id || b.className) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); if (r.right > W + 1) out.push('oltre il bordo ' + (b.id || b.className)); if (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1) out.push('tagliato ' + b.textContent); }
+  const t = d.querySelector('h2, h1'); if (t.scrollWidth > t.clientWidth + 1) out.push('titolo tagliato ' + t.textContent);
+  const p = d.querySelector('.sheet-btns .btn-primary'); if (p) { const r = p.getBoundingClientRect(); if (r.bottom > innerHeight + 1 || r.top < 0) out.push('pulsante principale fuori schermo ' + p.id); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!p.contains(e)) out.push('pulsante principale coperto ' + p.id); }
+  const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), lum = c => { const f = x => (x /= 255, x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) {
+    const e = w.currentNode.parentElement; if (!w.currentNode.textContent.trim() || e.closest('.sr-only, option, optgroup, :disabled')) continue;
+    let b = e, bgs = null; while (b && b !== document.documentElement) { const s = getComputedStyle(b), c = rgb(s.backgroundColor); const g = s.backgroundImage.match(/linear-gradient\((?:1[12]0deg|100deg)[^]*$/); if (g) { bgs = (g[0].match(/rgb\([^)]+\)/g) || []).map(rgb); break; } if (c.length >= 3 && (c[3] === undefined || c[3] === 1)) { bgs = [c]; break; } b = b.parentElement; }
+    const fg = rgb(getComputedStyle(e).color), big = parseFloat(getComputedStyle(e).fontSize) >= 24;
+    for (const bg of bgs || []) if (ratio(fg, bg) < (big ? 2.95 : 4.4)) { out.push('contrasto ' + ratio(fg, bg).toFixed(2) + ' ' + (e.className || e.tagName) + ' "' + w.currentNode.textContent.slice(0, 18) + '"'); break; }
+  }
+  return out;
+});

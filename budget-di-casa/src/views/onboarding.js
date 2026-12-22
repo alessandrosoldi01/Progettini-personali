@@ -22,7 +22,7 @@ export const Onboarding = {
       h('span', { class: 'pl' }, h('span', { class: 'pt' }, c.name), h('span', { class: 'ps' }, 'Saldo ' + Money.format(Calc.cardBalance(c, s.transactions, s.preSums)))),
       icon('pencil', 18, 2)));
     const catList = kind => h('ul', { class: 'catchips', 'aria-label': kind === 'expense' ? 'Categorie di spesa' : 'Categorie di ricarica' },
-      cats.filter(c => c.kind === kind).map(c => h('li', null, icon(c.icon, 16, 2), c.name)));
+      cats.filter(c => c.kind === kind).map(c => h('li', { 'data-ic': c.icon }, icon(c.icon, 16, 2), c.name)));
     $('#nav').hidden = true;
     $('#main').replaceChildren(h('div', { class: 'onb' + (keep ? '' : ' view-enter') },
       h('h1', { tabindex: '-1' }, (me === 'giu' ? 'Benvenuta, ' : 'Benvenuto, ') + person.name),

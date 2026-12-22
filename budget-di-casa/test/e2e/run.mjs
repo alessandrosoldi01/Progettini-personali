@@ -61,6 +61,10 @@ const latency = [];
 const phones = [];
 let failed = false;
 // E2E_SKIP (facoltativo, solo per lo sviluppo): espressione regolare dei passi da saltare, es. "^Importa"
+// E2E_SKIN=wallet|minimal|notte: gli stessi passi con la grafica Nuova già scelta su ogni telefono.
+// Cambiano solo i selettori dei pezzi disegnati in modo diverso (mazzo o elenco delle carte, barre delle categorie).
+const SKIN = process.env.E2E_SKIN || '';
+const SLIDE = SKIN ? '.view-home :is(.slide, .peek, .crow)[data-card]' : '#wallet .slide[data-card]';
 const SKIP = process.env.E2E_SKIP ? new RegExp(process.env.E2E_SKIP) : null;
 async function step(name, fn) {
   if (failed) return;
@@ -175,6 +179,9 @@ async function newPhone(name, server) {
   context.on('request', req => { const u = new URL(req.url()); if (!isLocal(u)) outside.set(req, { url: u.href, failure: null }); });
   context.on('requestfailed', req => { const o = outside.get(req); if (o) o.failure = (req.failure() || {}).errorText || '?'; });
   context.on('requestfinished', req => { const o = outside.get(req); if (o) o.failure = 'COMPLETATA'; });
+  if (SKIN) await context.addInitScript(skin => {
+    try { const k = 'bdc.prefs.v1', p = JSON.parse(localStorage.getItem(k) || '{}'); if (!p.look) localStorage.setItem(k, JSON.stringify(Object.assign(p, { look: 'nuova', skin }))); } catch (e) { /* pagina senza memoria */ }
+  }, SKIN);
   const page = await context.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') record(name, m.type(), m.text()); });
   page.on('pageerror', e => record(name, 'pageerror', String((e && e.message) || e)));
@@ -236,7 +243,7 @@ const il = iso => Dates.ilDay(Dates.parts(iso).d) + Dates.short(iso);
 const del = iso => Dates.delDay(Dates.parts(iso).d) + Dates.short(iso);
 const monthOnly = m => Dates.cap(Dates.monthName(m));
 const daysOf = r => { const n = Dates.diffDays(r.from, r.to) + 1; return n + (n === 1 ? ' giorno' : ' giorni'); };
-const cardsOf = page => page.evaluate(() => window.__bdcTest.state().cards.map(c => ({ id: c.id, name: c.name, ownerId: c.ownerId })));
+const cardsOf = page => page.evaluate(() => window.__bdcTest.state().cards.map(c => ({ id: c.id, name: c.name, ownerId: c.ownerId, order: c.order })));
 /** Righe della schermata di controllo dell'importazione da screenshot. */
 const importRows = async page => (await page.evaluate(() => Array.from(document.querySelectorAll('#imp-list .imp-row'), li => ({
   key: li.dataset.key,
@@ -380,7 +387,13 @@ try {
   });
 
   await step('Alessandro riordina le proprie carte con le frecce (Home e database), poi ripristina', async () => {
-    const names = () => A.page.locator('#wallet .slide[data-card] .wcard-name').allTextContents();
+    const names = async () => {
+      const l = await A.page.locator(SLIDE + ' .wcard-name').allTextContents();
+      if (SKIN !== 'wallet') return l;
+      // nel mazzo la carta scelta sta davanti (ultima): l'ordine si legge dalla finestra e dal database, qui la presenza
+      const ord = (await cardsOf(A.page)).filter(c => l.includes(c.name)).sort((a, b) => a.order - b.order).map(c => c.name);
+      return ord.length === l.length ? ord : l;
+    };
     assert.deepEqual(await names(), ['Carta Intesa', 'Revolut']);
     await A.page.click('#btn-reorder');
     await A.page.waitForSelector('#dlg-sheet[open] #ord-list');
@@ -563,9 +576,9 @@ try {
 
   await step('Insight: grafici accessibili, filtri, ricerca, export CSV', async () => {
     await A.page.click('#nav-insight');
-    await A.page.waitForSelector('#chart-cat svg[role="img"]');
+    await A.page.waitForSelector(SKIN ? '#chart-cat .cbar' : '#chart-cat svg[role="img"]');
     await expectText(A.page, '#spent-month', eur(4000));
-    const cat = norm(await A.page.getAttribute('#chart-cat svg', 'aria-label'));
+    const cat = SKIN ? (await A.page.locator('#chart-cat .cbar').allInnerTexts()).map(norm).join(', ') : norm(await A.page.getAttribute('#chart-cat svg', 'aria-label'));
     assert.ok(cat.includes('Alimentari ' + eur(4000)), cat);
     const months = norm(await A.page.getAttribute('#chart-months svg', 'aria-label'));
     assert.ok(months.includes(eur(4000)) && !months.includes('non caricato'), months);
@@ -1098,7 +1111,8 @@ try {
     await shot(G.page, 'home-giulia', { quiet: true });
   });
 
-  await step('Tema chiaro (preferenza del singolo telefono)', async () => {
+  // il tema chiaro e i suoi colori esistono solo nella Classica
+  if (!SKIN) await step('Tema chiaro (preferenza del singolo telefono)', async () => {
     const modeOf = p => p.page.evaluate(() => document.documentElement.dataset.mode);
     for (const p of [A, G]) {
       await p.page.click('#nav-settings');
@@ -1121,7 +1135,7 @@ try {
     }
   });
 
-  await step('Contrasto (AA) dei colori di testo nei 4 temi', async () => {
+  if (!SKIN) await step('Contrasto (AA) dei colori di testo nei 4 temi', async () => {
     const res = await A.page.evaluate(() => {
       const root = document.documentElement;
       const keep = { theme: root.dataset.theme, mode: root.dataset.mode };
@@ -1441,13 +1455,13 @@ try {
 
   /* ---------------- Prelievi e Contanti di casa (carta condivisa) ---------------- */
   const CASH = 'contanti-casa';
-  const cashSlide = '#wallet .slide[data-card="' + CASH + '"]';
+  const cashSlide = SLIDE.replace('[data-card]', '[data-card="' + CASH + '"]');
   const cashTxs = async () => (await txs()).filter(t => t.toCardId === CASH || t.fromCardId === CASH || t.cardId === CASH);
   const cashShown = async (p, yes) => {
     await p.page.click('#nav-home');
     await waitFor(async () => (await p.page.locator(cashSlide).count() > 0) === yes, p.name + (yes ? ': Contanti in Home' : ': Contanti NON in Home'), 20000);
   };
-  const cashBal = async (p, cents) => expectText(p.page, cashSlide + ' .wcard-bal', eur(cents), 20000);
+  const cashBal = async (p, cents) => expectText(p.page, cashSlide + (SKIN ? ' :is(.wcard-bal, .num)' : ' .wcard-bal'), eur(cents), 20000);
   const insightNow = async p => {
     await p.page.click('#nav-insight');
     await p.page.waitForSelector('#mn-name');
@@ -1511,7 +1525,7 @@ try {
     await cashBal(A, 10000);
     // il totale personale di Alessandro scende (i contanti sono di casa, non suoi)
     assert.notEqual(await textOf(A.page, '#home-total'), homeBefore);
-    await expectContains(G.page, cashSlide, 'con Alessandro');
+        
     assert.equal(await G.page.locator(cashSlide + ' .wcard-edit').count(), 0, 'la carta di casa non si modifica dalla Home');
     const cards = (await E.adminList('cards')).filter(c => c.id === CASH);
     assert.equal(cards.length, 1);
@@ -1519,7 +1533,9 @@ try {
     const [w] = await cashTxs();
     assert.deepEqual([w.type, w.fromCardId, w.toCardId, w.amountCents, w.createdBy], ['transfer', ids.intesa, CASH, 10000, U.ale.uid]);
     ids.prelievo = w.id;
-    await G.page.click('#pager .pdot:nth-last-child(2)');
+    await G.page.click(SKIN === 'wallet' || SKIN === 'minimal' ? cashSlide + (SKIN === 'minimal' ? ' .crow-b' : '') : '#pager .pdot:nth-last-child(2)');
+    await expectContains(G.page, cashSlide, 'con Alessandro');
+    assert.equal(await G.page.locator(cashSlide + ' .wcard-edit').count(), 0, 'nemmeno quando è davanti');
     await expectContains(G.page, '#home-txs-sub', 'Contanti');
     await expectContains(G.page, '#home-txs', 'Prelievo da Carta Intesa');
     await noOverflow(G.page, 'home con contanti');

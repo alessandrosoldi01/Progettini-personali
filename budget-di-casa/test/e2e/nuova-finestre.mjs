@@ -2,7 +2,7 @@
    Gli stessi tocchi in Classica e in ogni tema devono dare gli stessi testi, gli stessi errori e gli stessi dati salvati. */
 import assert from 'node:assert/strict';
 import * as E from '../helpers/emulators.mjs';
-import { SHOTS, U, today, problems, norm, browser, srv, old, phone, shot, setLook } from './nuova-setup.mjs';
+import { SHOTS, U, today, problems, norm, browser, srv, old, phone, shot, setLook, measure } from './nuova-setup.mjs';
 import { Dates } from '../../src/core/dates.js';
 const ok = t => console.log('  ✓ ' + t);
 let failed = false;
@@ -13,26 +13,6 @@ const dump = async () => { const o = {}; for (const c of COLS) o[c] = (await E.a
 /** Dati senza orari e senza i nomi casuali dei documenti nuovi. */
 const plain = (d, start) => { const names = {}; for (const c of COLS) { const k = new Set(start[c].map(x => x[0])); d[c].filter(x => !k.has(x[0])).forEach((x, i) => { names[x[0]] = 'nuovo-' + c + '-' + i; }); }
   let t = JSON.stringify(COLS.map(c => d[c].map(([id, v]) => [names[id] || id, Object.fromEntries(Object.entries(v).filter(([k]) => !/At$/.test(k)).sort())]).sort((a, b) => (a[0] < b[0] ? -1 : 1)))); for (const k of Object.keys(names)) t = t.split(k).join(names[k]); return t; };
-const TOP = 'dialog[open]:not(:has(~ dialog[open]))';
-const measure = page => page.evaluate(sel => {
-  const all = Array.from(document.querySelectorAll('dialog[open]')), d = document.querySelector('#dlg-alert[open]') || all[all.length - 1], out = [], W = document.documentElement.clientWidth;
-  const box = d.querySelector('.sheet-in, .alert-in');
-  if (box.scrollWidth > box.clientWidth + 1) out.push('sbordo ' + box.scrollWidth + '>' + box.clientWidth);
-  for (const b of d.querySelectorAll('button, .inp, textarea')) { const r = b.getBoundingClientRect(); if (r.width && (r.height < 43.5 || r.width < 40)) out.push('piccolo ' + (b.id || b.className) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); if (r.right > W + 1) out.push('oltre il bordo ' + (b.id || b.className)); if (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1) out.push('tagliato ' + b.textContent); }
-  const t = d.querySelector('h2'); if (t.scrollWidth > t.clientWidth + 1) out.push('titolo tagliato ' + t.textContent);
-  const p = d.querySelector('.sheet-btns .btn-primary'); if (p) { const r = p.getBoundingClientRect(); if (r.bottom > innerHeight + 1 || r.top < 0) out.push('pulsante principale fuori schermo ' + p.id); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!p.contains(e)) out.push('pulsante principale coperto ' + p.id); }
-  const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), lum = c => { const f = x => (x /= 255, x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
-  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
-  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
-  while (w.nextNode()) {
-    const e = w.currentNode.parentElement; if (!w.currentNode.textContent.trim() || e.closest('.sr-only, option, optgroup, :disabled')) continue;
-    let b = e, bgs = null; while (b && b !== document.documentElement) { const s = getComputedStyle(b), c = rgb(s.backgroundColor); const g = s.backgroundImage.match(/linear-gradient\((?:1[12]0deg|100deg)[^]*$/); if (g) { bgs = (g[0].match(/rgb\([^)]+\)/g) || []).map(rgb); break; } if (c.length >= 3 && (c[3] === undefined || c[3] === 1)) { bgs = [c]; break; } b = b.parentElement; }
-    const fg = rgb(getComputedStyle(e).color), big = parseFloat(getComputedStyle(e).fontSize) >= 24;
-    for (const bg of bgs || []) if (ratio(fg, bg) < (big ? 2.95 : 4.4)) { out.push('contrasto ' + ratio(fg, bg).toFixed(2) + ' ' + (e.className || e.tagName) + ' "' + w.currentNode.textContent.slice(0, 18) + '"'); break; }
-  }
-  return out;
-}, TOP);
-
 async function walk(page, name) {
   const out = {}, bad = [];
   const see = async key => {
