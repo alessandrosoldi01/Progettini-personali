@@ -6,7 +6,7 @@
 import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { Modal, Dialog, Toast, Anim, TxView } from '../ui/ui.js';
+import { Modal, Dialog, Toast, Anim, Look, TxView } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
@@ -69,37 +69,43 @@ export const Entry = {
     const title = st.editing ? 'Modifica ' + noun : (MASC[st.mode] ? 'Nuovo ' : 'Nuova ') + noun;
     const saveTxt = st.editing ? 'Salva modifiche' : 'Salva ' + noun;
     const inner = h('div', { class: 'full-in' });
-    inner.append(h('div', { class: 'sheet-hdr' },
+    // grafica Nuova: stessi campi e stesse azioni. Notte colora la parte alta, Wallet mette importo, carta, data e nota su uno scontrino
+    const skin = Look.isNew() ? Look.skin() : null;
+    let top = inner;
+    if (skin === 'notte') { top = h('div', { class: 'etop' }); inner.append(top); }
+    if (skin) Entry.tint(inner);
+    top.append(h('div', { class: 'sheet-hdr' },
       h('button', { class: 'linkbtn', type: 'button', id: 'entry-cancel', onclick: () => Modal.close(d) }, 'Annulla'),
       h('h2', { id: 'entry-title', tabindex: '-1' }, title),
       st.editing ? h('button', { class: 'linkbtn danger end', type: 'button', id: 'entry-delete', onclick: () => Entry.remove() }, 'Elimina')
         : h('span', { class: 'spacer', 'aria-hidden': 'true' })));
     if (!st.editing) {
-      inner.append(h('div', { class: 'seg entry-type', role: 'group', 'aria-label': 'Tipo di movimento' },
+      top.append(h('div', { class: 'seg entry-type', role: 'group', 'aria-label': 'Tipo di movimento' },
         [['expense', 'Spesa'], ['income', 'Ricarica'], ['transfer', 'Giroconto'], ['withdrawal', 'Prelievo']].map(([m, l]) =>
           h('button', { type: 'button', 'aria-pressed': String(st.mode === m), 'data-mode': m, onclick: () => Entry.setMode(m) }, l))));
     }
-    inner.append(h('div', { class: 'sr-only', id: 'amount-label' }, 'Importo'),
+    if (skin === 'wallet') { top = h('div', { class: 'eslip' }); inner.append(top); }
+    top.append(h('div', { class: 'sr-only', id: 'amount-label' }, 'Importo'),
       h('output', { class: 'amount', id: 'entry-amount', 'aria-labelledby': 'amount-label', 'aria-live': 'polite' }));
     if (st.mode === 'withdrawal') {
       const cashC = Calc.card(s, CASH_CARD_ID);
       const cashBal = cashC ? Calc.cardBalance(cashC, s.transactions, s.preSums) : 0;
-      inner.append(h('div', { class: 'xfer' },
+      top.append(h('div', { class: 'xfer' },
         h('span', { class: 'xl', id: 'xfer-from-l' }, 'Da'), Entry.cardChip(st.fromId, 'from'),
         h('span', { class: 'xl', id: 'xfer-to-l' }, 'A'),
         h('div', { class: 'cardchip static', id: 'chip-cash', role: 'note', 'aria-label': 'A: Contanti di casa, saldo ' + Money.format(cashBal) },
-          h('span', { class: 'mini cs-' + CASH_CARD.style, 'aria-hidden': 'true' }),
+          h('span', { class: 'mini wcash cs-' + CASH_CARD.style, 'aria-hidden': 'true' }),
           h('span', { class: 'cc-t cc-2' }, h('span', { class: 'cc-n' }, 'Contanti di casa'), h('span', { class: 'cc-b' }, cashC ? 'Saldo ' + Money.format(cashBal) : 'Si crea con questo prelievo')))),
       h('p', { class: 'hint mt8 wd-hint', id: 'wd-hint' }, 'I contanti vanno nella carta “Contanti” di casa, condivisa con ' + (Calc.otherPerson(s.me) || {}).name + '. Il prelievo non è una spesa: conteranno le spese pagate in contanti.'));
     } else if (st.mode === 'transfer') {
-      inner.append(h('div', { class: 'xfer' },
+      top.append(h('div', { class: 'xfer' },
         h('span', { class: 'xl', id: 'xfer-from-l' }, 'Da'), Entry.cardChip(st.fromId, 'from'),
         h('span', { class: 'xl', id: 'xfer-to-l' }, 'A'), Entry.cardChip(st.toId, 'to')));
     } else {
-      inner.append(h('div', { class: 'cc-row' }, Entry.cardChip(st.cardId, 'card')));
+      top.append(h('div', { class: 'cc-row' }, Entry.cardChip(st.cardId, 'card')));
       const cats = s.categories.filter(c => c.kind === st.mode && (!c.archived || c.id === st.categoryId));
       inner.append(h('div', { class: 'cats' + (cats.length <= 4 ? ' one' : ''), id: 'entry-cats', role: 'group', 'aria-label': 'Categoria' },
-        cats.map(c => h('button', { class: 'cat', type: 'button', 'aria-pressed': String(st.categoryId === c.id), 'data-cat': c.id,
+        cats.map(c => h('button', { class: 'cat', type: 'button', 'aria-pressed': String(st.categoryId === c.id), 'data-cat': c.id, 'data-ic': c.icon,
           onclick: e => Entry.pickCat(c.id, e.currentTarget) }, icon(c.icon, 18, 1.9), c.name))));
       if (!cats.length) inner.append(h('p', { class: 'hint mt8' }, 'Nessuna categoria disponibile: aggiungine una in Impostazioni.'));
     }
@@ -107,7 +113,7 @@ export const Entry = {
     const dateInput = h('input', { type: 'date', id: 'entry-date', value: st.date, max: today, 'aria-label': 'Data: ' + Dates.long(st.date),
       onchange: e => Entry.setDate(e.target.value), oninput: e => Entry.setDate(e.target.value),
       onclick: e => { try { if (e.target.showPicker) e.target.showPicker(); } catch (err) { /* picker nativo al tocco */ } } });
-    inner.append(h('div', { class: 'meta-row' },
+    (skin === 'wallet' ? top : inner).append(h('div', { class: 'meta-row' },
       h('label', { class: 'datechip' }, icon('calendar', 18), dateText, dateInput),
       h('input', { class: 'notein', type: 'text', id: 'entry-note', maxlength: '80', autocomplete: 'off', enterkeyhint: 'done',
         placeholder: 'Nota (facoltativa)', 'aria-label': 'Nota (facoltativa)', value: st.note,
@@ -117,11 +123,19 @@ export const Entry = {
     inner.append(h('div', { class: 'keypad', role: 'group', 'aria-label': 'Tastierino importo' }, keys.map(k =>
       h('button', { class: 'key', type: 'button', 'data-k': k, 'aria-label': k === 'back' ? 'Cancella' : k === ',' ? 'Virgola' : null,
         onclick: () => Entry.press(k) }, k === 'back' ? icon('del', 24, 1.8) : k))));
-    inner.append(h('div', { class: 'entry-err', id: 'entry-err', role: 'alert' }));
-    inner.append(h('div', { class: 'entry-foot' }, h('button', { class: 'btn btn-xl btn-primary btn-block', type: 'button', id: 'entry-save', onclick: () => Entry.save() }, saveTxt)));
+    const err = h('div', { class: 'entry-err', id: 'entry-err', role: 'alert' });
+    if (!skin) inner.append(err);
+    // grafica Nuova: l'errore sta nella fascia fissa del pulsante, così si vede sempre
+    inner.append(h('div', { class: 'entry-foot' }, skin ? err : null, h('button', { class: 'btn btn-xl btn-primary btn-block', type: 'button', id: 'entry-save', onclick: () => Entry.save() }, saveTxt)));
     d.replaceChildren(inner);
     Entry.updateAmount();
     requestAnimationFrame(() => Entry.revealCat(null, false));
+  },
+  /** Colore della finestra nella grafica Nuova: categoria scelta, oppure tipo di movimento. */
+  tint(el) {
+    const st = Entry.st, c = Calc.category(App.state, st.categoryId);
+    const move = st.mode === 'transfer' || st.mode === 'withdrawal';
+    el.dataset.ic = move ? 'move' : c ? c.icon : 'none';
   },
   cardChip(id, which) {
     const s = App.state, c = Calc.card(s, id);
@@ -136,7 +150,7 @@ export const Entry = {
     return h('button', { class: 'cardchip', type: 'button', id: 'chip-' + which, 'aria-haspopup': 'dialog',
       'aria-label': (which === 'from' ? 'Da: ' : which === 'to' ? 'A: ' : 'Carta: ') + txt + '. Cambia carta',
       onclick: e => Entry.chooseCard(which, e.currentTarget) },
-    c ? h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }) : null,
+    c ? h('span', { class: 'mini ' + (c.shared ? 'wcash ' : '') + 'cs-' + c.style, 'aria-hidden': 'true' }) : null,
     label, icon('chev', 16, 2));
   },
   chooseCard(which, trigger) {
@@ -173,6 +187,7 @@ export const Entry = {
   pickCat(id, btn) {
     Entry.st.categoryId = id;
     document.querySelectorAll('#entry-cats .cat').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cat === id)));
+    if (Look.isNew()) Entry.tint($('#dlg-entry .full-in'));
     Entry.error('');
     Entry.revealCat(btn, true);
   },
@@ -218,6 +233,7 @@ export const Entry = {
     const p = Money.displayParts(Entry.st.buffer);
     el.replaceChildren(h('span', { class: p.empty ? 'ghost' : '' }, p.typed), h('span', { class: 'ghost' }, p.ghost), NBSP + '€');
     const len = (p.typed + p.ghost).length;
+    el.dataset.len = String(len);
     el.classList.toggle('m', len > 8 && len <= 10);
     el.classList.toggle('s', len > 10);
   },
@@ -329,7 +345,7 @@ export const Picker = {
         const isSel = c.id === o.selected, isEx = c.id === o.exclude;
         body.append(h('button', { class: 'pick', type: 'button', 'aria-pressed': String(isSel), disabled: isEx, 'data-card': c.id,
           onclick: () => { d._trigger = null; close(); o.onPick(c.id); } },
-        h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'mini ' + (c.shared ? 'wcash ' : '') + 'cs-' + c.style, 'aria-hidden': 'true' }),
         h('span', { class: 'pl' }, h('span', { class: 'pt' }, c.name),
           h('span', { class: 'ps' }, (c.last4 ? '•••• ' + c.last4 + ' · ' : '') + (isEx ? 'già scelta' : 'saldo ' + Money.format(Calc.cardBalance(c, s.transactions, s.preSums))))),
         isSel ? h('span', { class: 'ck' }, icon('check', 20, 2.4)) : null));
