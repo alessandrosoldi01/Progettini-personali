@@ -234,6 +234,9 @@ export const Calc = {
       if (t.type !== 'expense' || t.date < from || t.date > to) continue;
       const o = Calc.txOwner(state, t);
       if (o && hasOwn(tot, o)) tot[o] += t.amountCents;
+      // spesa condivisa: la quota è a carico dell'altra persona, chiunque l'abbia anticipata
+      const c = t.splitCents ? Calc.card(state, t.cardId) : null, p = c && !c.shared && o ? Calc.otherPerson(o) : null;
+      if (p) { tot[o] -= t.splitCents; tot[p.id] += t.splitCents; }
     }
     const sum = Object.values(tot).reduce((a, b) => a + b, 0);
     return PEOPLE.map(p => ({ personId: p.id, name: p.name, cents: tot[p.id], pct: sum ? (tot[p.id] * 100) / sum : 0 }));

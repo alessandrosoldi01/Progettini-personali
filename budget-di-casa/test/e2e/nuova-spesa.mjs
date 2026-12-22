@@ -45,6 +45,7 @@ async function run(page, name, look) {
       await measure(page, name + ' ' + w + 'x' + hh);
       const gap = await page.evaluate(() => { const y = s => document.querySelector('#dlg-entry ' + s).getBoundingClientRect(); return { keys: Math.round(y('#entry-save').top - y('.keypad').bottom), err: Math.round(y('#entry-save').top - y('#entry-err').bottom), errH: y('#entry-err').height }; });
       assert.ok(gap.err >= 0 && gap.errH > 10, name + ' errore coperto a ' + w + 'x' + hh);
+      if (hh > 600) assert.ok(await page.evaluate(() => { const k = document.querySelector('#dlg-entry .keypad'); return k.scrollHeight <= k.clientHeight + 1; }), name + ' tastierino schiacciato a ' + w + 'x' + hh);
       if (hh > 600) assert.ok(gap.keys >= 0, name + ' tasti coperti a ' + w + 'x' + hh + ': ' + JSON.stringify(gap));
       if (hh === 667 || hh === 812) await shot(page, 'spesa-' + name + '-' + hh);
     }

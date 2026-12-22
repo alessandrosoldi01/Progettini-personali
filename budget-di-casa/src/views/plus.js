@@ -9,6 +9,7 @@ import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
 import { Plan } from '../core/plan.js';
+import { Split } from '../core/split.js';
 import { App } from '../app.js';
 import { Editors } from './editors.js';
 import { Entry } from './entry.js';
@@ -21,6 +22,7 @@ let stack = []; // [{ name, arg }]: l'ultima è quella mostrata
 const row = (label, value, cls) => h('div', { class: 'px-row' + (cls ? ' ' + cls : '') }, h('span', null, label), h('b', { class: 'num' }, value));
 const chev = () => h('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevr', 18, 2));
 const span = (a, b) => (a === b ? Dates.short(a) : Dates.short(a) + ' – ' + Dates.short(b));
+const toWho = p => (/^a/i.test(p.name) ? 'ad ' : 'a ') + p.name;
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
 export const Plus = {
@@ -73,6 +75,14 @@ export const Plus = {
         h('b', { class: 'px-num num', id: 'today-num' }, Money.format(p.state === 'over' ? 0 : Math.abs(p.left)))),
       h('span', { class: 'px-t2' }, days, chev()),
       h('span', { class: 'px-line', 'aria-hidden': 'true' }, h('i', { style: { width: (over ? 100 : Math.max(0, 100 - used)).toFixed(1) + '%' } })));
+  },
+  /** "Giulia deve mandarti 400 €" (dir 'in') o "Devi mandare 400 €" ('out'), finché non è saldata. */
+  splitCard(dir) {
+    const s = App.state, list = Split.open(s, s.me, dir), other = Calc.otherPerson(s.me);
+    if (!list.length || !other) return null;
+    return h('button', { class: 'px px-split', type: 'button', id: 'split-' + dir, 'data-fk': 'split-' + dir, onclick: e => Plus.open('splits', { dir, off: {}, date: App.today() }, e.currentTarget) },
+      h('span', { class: 'px-t1' }, h('span', null, dir === 'in' ? other.name + ' deve mandarti' : 'Devi mandare ' + toWho(other)), h('b', { class: 'px-num num' }, Money.format(Split.total(list)))),
+      h('span', { class: 'px-t2' }, list.length === 1 ? Split.title(s, list[0].tx) : list.length + ' spese', chev()));
   },
   headline(sel) {
     const v = Plan.headline(App.state, sel, App.today(), App.cy());
@@ -160,12 +170,43 @@ const VIEWS = {
       h('h3', { class: 'px-sec' }, cy.name(l.y, l.m)),
       h('div', { class: 'glist' }, c.items.map(x => h('button', { class: 'gitem px-rec is-' + x.state, type: 'button', 'data-fk': 'cal:' + x.rec.id, onclick: e => Editors.recurring(x.rec, e.currentTarget) },
         h('span', { class: 'px-date num' }, String(Dates.parts(x.date).d)),
-        h('span', { class: 'gl' }, h('span', { class: 'gt' }, x.rec.description), h('span', { class: 'gs' }, STATE[x.state] + ' · ' + Calc.cardName(s, x.rec.cardId))),
+        h('span', { class: 'gl' }, h('span', { class: 'gt' }, x.rec.description), h('span', { class: 'gs' }, STATE[x.state] + ' · ' + Calc.cardName(s, x.rec.cardId) + (x.rec.splitCents ? ', condivisa' : ''))),
         h('span', { class: 'gv' }, Money.format(x.rec.amountCents))))),
       h('p', { class: 'hint' }, 'Il costo annuo è l’importo di oggi per 12 mesi. Le conferme si fanno in Home, come sempre.'),
       h('div', { class: 'sheet-btns' }, add)] };
   },
 
+  /** Quote da saldare: si scelgono le spese e si registra un solo giroconto. arg: { dir, off, fromId, toId, date }. */
+  splits(a) {
+    const s = App.state, today = App.today(), other = Calc.otherPerson(s.me), list = Split.open(s, s.me, a.dir), inc = a.dir === 'in';
+    const title = inc ? 'Da ricevere' : 'Da mandare';
+    if (!list.length) return { title, body: [h('div', { class: 'px-empty' }, icon('check', 40, 1.8), h('b', null, 'Siete pari'), h('p', null, 'Nessuna quota da saldare.'))] };
+    const k = Split.cards(s, list);
+    const ok = (id, cards) => (cards.some(c => c.id === id) ? id : null);
+    a.fromId = ok(a.fromId, k.from) || k.fromId; a.toId = ok(a.toId, k.to) || k.toId;
+    const on = () => list.filter(x => !a.off[x.tx.id]);
+    const tot = h('b', { class: 'num', id: 'splits-total' });
+    const go = h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'splits-save', onclick: () => {
+      const l = on(); if (!l.length || !a.fromId || !a.toId) return;
+      const d = ctx.actions.settleSplits(l, { fromId: a.fromId, toId: a.toId, date: a.date });
+      Plus.close();
+      Toast.show((inc ? 'Ricevuti ' : 'Mandati ') + Money.format(d.amountCents) + ' su ' + Calc.cardName(s, a.toId));
+    } }, inc ? 'Ricevuti' : 'Mandati');
+    const upd = () => { const l = on(); tot.textContent = Money.format(Split.total(l)); go.disabled = !l.length || !a.fromId || !a.toId; };
+    const sel = (id, cards, key) => { const e = h('select', { class: 'inp', id, onchange: () => { a[key] = e.value; } }, cards.map(c => h('option', { value: c.id }, c.name))); e.value = a[key] || ''; return e; };
+    const date = h('input', { class: 'inp', id: 'splits-date', type: 'date', value: a.date, max: today, onchange: () => { if (Dates.isValid(date.value) && date.value <= today) a.date = date.value; else date.value = a.date; } });
+    const none = !k.from.length ? (inc ? other.name : 'Tu') : null;
+    upd();
+    return { title, cls: 'px-pick', body: [
+      h('p', { class: 'px-lead' }, inc ? 'Quando ' + other.name + ' ti manda i soldi, spunta le spese e tocca “Ricevuti”.' : 'Quando hai mandato i soldi ' + toWho(other) + ', spunta le spese e tocca “Mandati”.'),
+      h('div', { class: 'px-day' }, list.map(x => h('button', { class: 'txrow', type: 'button', 'aria-pressed': String(!a.off[x.tx.id]), 'data-split': x.tx.id, 'data-fk': 'split:' + x.tx.id, onclick: e => { a.off[x.tx.id] = !a.off[x.tx.id]; e.currentTarget.setAttribute('aria-pressed', String(!a.off[x.tx.id])); upd(); } },
+        h('span', { class: 'px-ck', 'aria-hidden': 'true' }, icon('check', 16, 3)),
+        h('span', { class: 'txmain' }, h('span', { class: 'txt' }, Split.title(s, x.tx)), h('span', { class: 'txs' }, Dates.short(x.tx.date) + ', spesa di ' + Money.format(x.tx.amountCents))), h('span', { class: 'txa' }, Money.format(x.left))))),
+      none ? h('p', { class: 'hint' }, none + (inc ? ' non ha' : ' non hai') + ' ancora una carta nell’app: serve per registrare il passaggio.') : h('div', { class: 'px-two' }, Editors.selectField('splits-from', inc ? 'Dalla carta di ' + other.name : 'Dalla tua carta', sel('splits-from', k.from, 'fromId')), Editors.selectField('splits-to', inc ? 'Sulla tua carta' : 'Sulla carta di ' + other.name, sel('splits-to', k.to, 'toId'))),
+      none ? null : Editors.field('splits-date', 'Data', date),
+      h('p', { class: 'hint' }, 'Si registra un giroconto: nei totali di casa la spesa resta contata una volta sola.'),
+      h('div', { class: 'px-foot' }, h('span', null, 'Totale ', tot), go)] };
+  },
   trips() {
     const s = App.state, today = App.today();
     const add = h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'trip-new', onclick: () => Plus.push('tripEdit', null) }, icon('plus', 18, 2.4), 'Nuovo viaggio o evento');

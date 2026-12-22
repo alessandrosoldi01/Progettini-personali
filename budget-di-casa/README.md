@@ -120,6 +120,20 @@ Leggono i movimenti già salvati: calcoli di base, dati e regole di Firestore no
 - **Wallet predefinita**: alla prima apertura della 1.5 si passa a Wallet una volta sola; la Classica resta in Impostazioni.
 - **Icona nuova**: iOS non aggiorna quella già sulla schermata Home, va tolta e aggiunta di nuovo.
 
+## Spese condivise (1.6.0)
+
+Spunta "Dividi" in Nuova spesa e "Spesa condivisa" nelle spese da prevedere: chi paga registra l'importo intero, l'altra persona
+gli deve la quota (metà, o quella scritta a mano). `src/core/split.js`.
+
+- Sul movimento e sulla ricorrente: `splitCents`. In una ricorrente la quota segue in proporzione l'importo confermato.
+- In Home, a entrambi, "Giulia deve mandarti…" / "Devi mandare…". "Ricevuti" o "Mandati" registra **un giroconto** con
+  `settles: { idSpesa: centesimi }`; l'id dipende da cosa salda, quindi toccarlo in due non lo raddoppia.
+- Chi deve quanto si ricava dai movimenti: eliminando il giroconto la quota si riapre. Si vedono le spese caricate
+  (ultimi 6 mesi, o tutte dopo aver aperto lo storico).
+- Budget e Insight contano la spesa una volta, per intero; in "chi ha speso" la quota va a chi la deve.
+- Importando uno screenshot, un bonifico pari a una quota aperta viene proposto come quota; se è già saldata risulta
+  già registrato. I Contanti di casa sono già di entrambi: niente quote. Regole di Firestore invariate.
+
 ## Carte MPS e Buddybank, Contanti nel riordino
 
 Due stili di carta in più ("MPS" e "Buddybank"), disegni originali senza marchi: `src/styles/banche.css`.

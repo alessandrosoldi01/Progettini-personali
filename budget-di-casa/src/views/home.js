@@ -14,6 +14,7 @@ import { Entry } from './entry.js';
 import { Editors } from './editors.js';
 import { Story } from './story.js';
 import { Plus } from './plus.js';
+import { Split } from '../core/split.js';
 
 let importView = null; // modulo dell'importazione da screenshot, caricato al primo uso
 
@@ -58,6 +59,7 @@ export const Home = {
       cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
     view.append(Plus.todayCard());
     if (neu) { const st = Story.homeCard(); if (st) view.append(st); }
+    for (const dir of ['in', 'out']) { const c = Plus.splitCard(dir); if (c) view.append(c); }
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
     // movimenti della carta selezionata
@@ -239,6 +241,8 @@ export const Home = {
     const inputId = 'due-in-' + r.id, errId = 'due-err-' + r.id;
     const input = h('input', { id: inputId, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: Money.toInput(r.amountCents), 'aria-describedby': errId });
     const err = h('div', { class: 'ferr', id: errId, 'aria-live': 'polite' });
+    const q = r.splitCents ? h('p', { class: 'px sp-due' }) : null, who = q ? Split.debtorOf(s, r.cardId) : null;
+    if (who) { const upd = () => { q.textContent = 'Condivisa: ' + who.name + ' ti manderà ' + Money.format(Split.scale(r.splitCents, r.amountCents, Money.parse(input.value) || 0)); }; input.addEventListener('input', upd); upd(); }
     return h('section', { class: 'due', 'aria-labelledby': 'due-t-' + r.id, 'data-rec': r.id },
       h('span', { class: 'badge' }, icon('repeat', 14, 2.2), 'Da confermare'),
       h('div', { class: 'due-h' }, h('div', null,
@@ -249,7 +253,7 @@ export const Home = {
         h('div', { class: 'money-in' }, input, h('span', { 'aria-hidden': 'true' }, '€')),
         h('button', { class: 'btn', type: 'button', 'data-fk': 'due-skip:' + r.id, onclick: () => Home.skipDue(r) }, 'Salta'),
         h('button', { class: 'btn btn-primary', type: 'button', 'data-fk': 'due-ok:' + r.id, onclick: () => Home.confirmDue(r, input, err) }, 'Conferma')),
-      err);
+      who ? q : null, err);
   },
   confirmDue(r, input, err) {
     const cents = Money.parse(input.value);
@@ -259,7 +263,8 @@ export const Home = {
     }
     input.blur();
     ctx.actions.confirmRecurring(r, cents, App.cy());
-    Toast.show(r.description + ' registrata: ' + Money.format(-cents));
+    const q = Split.scale(r.splitCents, r.amountCents, cents), who = q ? Split.debtorOf(App.state, r.cardId) : null;
+    Toast.show(r.description + ' registrata: ' + Money.format(-cents) + (who ? '. ' + who.name + ' ti deve ' + Money.format(q) : ''));
     const t = $('#home-txs-title'); if (t) t.focus({ preventScroll: true });
   },
   skipDue(r) {

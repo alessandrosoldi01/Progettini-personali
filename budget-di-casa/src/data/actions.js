@@ -7,6 +7,7 @@
 import { Calc } from '../core/calc.js';
 import { Model } from '../core/model.js';
 import { normalizeStart } from '../core/cycle.js';
+import { Split } from '../core/split.js';
 import { planBatches } from '../core/batch.js';
 
 export function errorMessage(err) {
@@ -69,6 +70,13 @@ export function createActions({ repo, store, today, onError }) {
         track(repo.addTxs(b.items, { bumpLedger: b.bump }));
       }
       return items.map(x => x.id);
+    },
+    /** Quote ricevute o mandate: un solo giroconto per le spese scelte (vedi core/split.js). */
+    settleSplits(list, o) {
+      const { uid, personId } = me();
+      const { id, draft } = Split.settlement(st(), list, o);
+      track(repo.addTx(id, Model.txDoc(draft, uid, personId), { bumpLedger: Calc.needsLedgerBump([draft.date], today()) }));
+      return draft;
     },
     /** Aggiorna solo i campi cambiati; restituisce false se non c'era niente da salvare. */
     updateTx(original, draft) {
@@ -170,7 +178,7 @@ export function createActions({ repo, store, today, onError }) {
       return id;
     },
     updateRecurring(rec, fields) {
-      const patch = Model.changed(rec, Model.recurringDoc(Object.assign({}, rec, fields)), ['description', 'cardId', 'categoryId', 'amountCents', 'day', 'active']);
+      const patch = Model.changed(rec, Model.recurringDoc(Object.assign({}, rec, fields)), ['description', 'cardId', 'categoryId', 'amountCents', 'day', 'active', 'splitCents']);
       if (!Object.keys(patch).length) return false;
       track(repo.updateRecurring(rec.id, patch));
       return true;
@@ -182,10 +190,12 @@ export function createActions({ repo, store, today, onError }) {
       const monthKey = cy.key(t);
       const date = Calc.recurringDate(rec, t, cy);
       const txId = repo.newTxId();
-      const txData = Model.txDoc({ type: 'expense', amountCents, date, cardId: rec.cardId, categoryId: rec.categoryId, note: rec.description, recurringId: rec.id }, uid, personId);
+      const splitCents = Split.scale(rec.splitCents, rec.amountCents, amountCents);
+      const txData = Model.txDoc({ type: 'expense', amountCents, date, cardId: rec.cardId, categoryId: rec.categoryId, note: rec.description, recurringId: rec.id, splitCents }, uid, personId);
       track(repo.confirmRecurring({
         recId: rec.id, txId, txData, monthKey,
         newAmount: amountCents !== rec.amountCents ? amountCents : null,
+        newSplit: splitCents,
         prune: Model.handledToPrune(rec.handled, monthKey),
         bumpLedger: Calc.needsLedgerBump([date], t)
       }));

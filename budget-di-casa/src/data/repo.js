@@ -162,11 +162,11 @@ export function createRepo(db) {
     updateRecurring(id, patch) { return updateDoc(ref(COL.recurring, id), Object.assign({}, patch, { updatedAt: now() })); },
     deleteRecurring(id) { const b = writeBatch(db); b.delete(ref(COL.recurring, id)); return b.commit(); },
     /** Conferma: crea la spesa e segna il mese come gestito (stesso batch). */
-    confirmRecurring({ recId, txId, txData, monthKey, newAmount, prune, bumpLedger: bump }) {
+    confirmRecurring({ recId, txId, txData, monthKey, newAmount, newSplit, prune, bumpLedger: bump }) {
       const b = writeBatch(db);
       b.set(ref(COL.tx, txId), Object.assign({}, txData, { createdAt: now(), updatedAt: now() }));
       const patch = { ['handled.' + monthKey]: { s: 'confirmed', tx: txId }, updatedAt: now() };
-      if (newAmount) patch.amountCents = newAmount;
+      if (newAmount) { patch.amountCents = newAmount; patch.splitCents = newSplit || 0; }
       for (const k of prune || []) patch['handled.' + k] = deleteField();
       b.update(ref(COL.recurring, recId), patch);
       if (bump) bumpLedger(b);

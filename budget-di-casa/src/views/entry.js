@@ -14,6 +14,8 @@ import { PEOPLE, NBSP, MAX_INT_DIGITS, CASH_CARD_ID, CASH_CARD } from '../core/c
 import { App } from '../app.js';
 import { Editors } from './editors.js';
 import { Detail } from './detail.js';
+import { splitRow, splitState } from '../ui/split-row.js';
+import { Split } from '../core/split.js';
 import { printReceipt } from '../ui/print.js';
 import { errorMessage } from '../data/actions.js';
 
@@ -50,7 +52,8 @@ export const Entry = {
       cardId: tx && tx.type !== 'transfer' ? tx.cardId : def,
       fromId, toId: tx && tx.type === 'transfer' ? tx.toCardId : mode === 'withdrawal' ? CASH_CARD_ID : Entry.defaultTo(fromId),
       categoryId: tx && tx.type !== 'transfer' ? tx.categoryId : null,
-      catByMode: {}, date: tx ? tx.date : today, note: tx ? (tx.note || '') : '', errField: null
+      catByMode: {}, date: tx ? tx.date : today, note: tx ? (tx.note || '') : '', errField: null,
+      split: tx && tx.type === 'expense' ? splitState(tx.splitCents, tx.amountCents) : { on: false, quota: null }
     };
     Entry.build();
     Modal.open($('#dlg-entry'), o.trigger);
@@ -116,12 +119,20 @@ export const Entry = {
     const dateInput = h('input', { type: 'date', id: 'entry-date', value: st.date, max: today, 'aria-label': 'Data: ' + Dates.long(st.date),
       onchange: e => Entry.setDate(e.target.value), oninput: e => Entry.setDate(e.target.value),
       onclick: e => { try { if (e.target.showPicker) e.target.showPicker(); } catch (err) { /* picker nativo al tocco */ } } });
+    Entry.split = null;
+    if (st.mode === 'expense') Entry.split = splitRow({ id: 'entry-split', chip: true, st: st.split, amount: () => Money.parse(st.buffer) || 0, debtor: () => Split.debtorOf(App.state, st.cardId),
+      onChange: () => { if (st.errField === 'split') Entry.error(''); requestAnimationFrame(() => Entry.revealCat(null, false)); } });
     (skin === 'wallet' ? top : inner).append(h('div', { class: 'meta-row' },
       h('label', { class: 'datechip' }, icon('calendar', 18), dateText, dateInput),
       h('input', { class: 'notein', type: 'text', id: 'entry-note', maxlength: '80', autocomplete: 'off', enterkeyhint: 'done',
         placeholder: 'Nota (facoltativa)', 'aria-label': 'Nota (facoltativa)', value: st.note,
         oninput: e => { st.note = e.target.value; if (st.errField === 'note') Entry.error(''); },
-        onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } })));
+        onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } } }), Entry.split ? Entry.split.chip : null));
+    if (Entry.split) {
+      inner.append(Entry.split.el);
+      const got = st.original ? st.original.splitCents - Split.left(s, st.original) : 0;
+      if (st.original && st.original.splitCents && got > 0) inner.append(h('p', { class: 'hint sp-got' }, 'Quota già ricevuta: ' + Money.format(got) + '.'));
+    }
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
     inner.append(h('div', { class: 'keypad', role: 'group', 'aria-label': 'Tastierino importo' }, keys.map(k =>
       h('button', { class: 'key', type: 'button', 'data-k': k, 'aria-label': k === 'back' ? 'Cancella' : k === ',' ? 'Virgola' : null,
@@ -259,6 +270,7 @@ export const Entry = {
     el.dataset.len = String(len);
     el.classList.toggle('m', len > 8 && len <= 10);
     el.classList.toggle('s', len > 10);
+    if (Entry.split) Entry.split.update();
   },
   error(msg, field) {
     const e = $('#entry-err'); if (e) e.textContent = msg || '';
@@ -271,7 +283,7 @@ export const Entry = {
     if (st.mode === 'withdrawal') return { type: 'transfer', amountCents, fromCardId: st.fromId, toCardId: CASH_CARD_ID, date: st.date, note };
     return st.mode === 'transfer'
       ? { type: 'transfer', amountCents, fromCardId: st.fromId, toCardId: st.toId, date: st.date, note }
-      : { type: st.mode, amountCents, cardId: st.cardId, categoryId: st.categoryId, date: st.date, note };
+      : { type: st.mode, amountCents, cardId: st.cardId, categoryId: st.categoryId, date: st.date, note, ...(st.mode === 'expense' ? { splitCents: Entry.split ? Entry.split.value() : 0 } : {}) };
   },
   save() {
     const st = Entry.st, today = App.today();
@@ -288,9 +300,11 @@ export const Entry = {
       const c = Calc.card(s, draft.cardId);
       if (c && c.shared && !Calc.canUseForEntry(s, c, App.uid, st.original && st.original.cardId)) errors.push({ field: 'card', msg: 'Nei Contanti di casa non ci sono soldi: registra prima un prelievo.' });
     }
+    if (!errors.length && draft.splitCents === null) errors.push({ field: 'split', msg: 'La quota deve essere maggiore di zero e non più della spesa.' });
     if (errors.length) {
       const e0 = errors[0];
       Entry.error(e0.msg, e0.field);
+      if (e0.field === 'split') { const q = $('#entry-split-quota'); if (q) q.focus(); }
       if (e0.field === 'note') { const n = $('#entry-note'); if (n) n.focus(); }
       if (e0.field === 'category') {
         const c = $('#entry-cats');
@@ -325,6 +339,7 @@ export const Entry = {
       if (Calc.isWithdrawal(draft)) msg = 'Prelievo salvato: ' + Money.format(draft.amountCents) + ' da ' + Calc.cardName(s, draft.fromCardId) + ' ai Contanti di casa';
       else if (draft.type === 'transfer') msg = 'Giroconto salvato: ' + Money.format(draft.amountCents) + ' da ' + Calc.cardName(s, draft.fromCardId) + ' a ' + Calc.cardName(s, draft.toCardId);
       else msg = (draft.type === 'expense' ? 'Spesa salvata: ' + Money.format(-draft.amountCents) : 'Ricarica salvata: ' + Money.format(draft.amountCents, { plus: true })) + ' su ' + Calc.cardName(s, draft.cardId);
+      if (draft.splitCents) msg += '. ' + Split.debtorOf(s, draft.cardId).name + ' ti deve ' + Money.format(draft.splitCents);
     }
     const fc = Calc.card(s, draft.type === 'transfer' ? draft.fromCardId : draft.cardId);
     if (!st.editing && fc && !fc.archived && (fc.shared || fc.ownerUid === App.uid)) App.sel = fc.id;
@@ -341,7 +356,7 @@ export const Entry = {
     const v = TxView.describe(s, t, App.today());
     const ok = await Dialog.confirm({
       title: MASC[m] ? 'Eliminare questo ' + noun + '?' : 'Eliminare questa ' + noun + '?',
-      message: 'Il saldo verrà ricalcolato su tutti e due i telefoni. L’operazione non si può annullare.',
+      message: (t.splitCents && Split.left(s, t) < t.splitCents ? 'La quota già ricevuta resta come giroconto. ' : t.settles ? 'La quota tornerà da saldare. ' : '') + 'Il saldo verrà ricalcolato su tutti e due i telefoni. L’operazione non si può annullare.',
       detail: v.title + ' · ' + v.amount + ' · ' + Dates.long(t.date), confirmText: 'Elimina', danger: true });
     if (!ok) return;
     Modal.close($('#dlg-entry'));

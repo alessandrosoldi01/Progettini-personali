@@ -8,6 +8,8 @@ import { Calc } from '../core/calc.js';
 import { Dates } from '../core/dates.js';
 import { Prefs } from '../ui/prefs.js';
 import { CARD_STYLES, CAT_ICON_CHOICES, PEOPLE, MAX_CENTS } from '../core/constants.js';
+import { splitRow, splitState } from '../ui/split-row.js';
+import { Split } from '../core/split.js';
 import { CardStyle, MATERIALS, COLORS, DESIGNS } from '../core/card-style.js';
 import { App } from '../app.js';
 import { Detail } from './detail.js';
@@ -355,6 +357,10 @@ export const Editors = {
     cardSel.value = r ? r.cardId : (mine ? mine.id : (Calc.activeCards(s)[0] || {}).id || '');
     catSel.value = r && r.categoryId ? r.categoryId : (expCats.some(c => c.id === 'bollette') ? 'bollette' : (expCats[0] || {}).id || '');
     day.value = String(r ? r.day : 1);
+    const split = splitRow({ id: 're-split', st: splitState(r ? r.splitCents : 0, r ? r.amountCents : 0), amount: () => Money.parse(amt.value) || 0,
+      debtor: () => { const p = Split.debtorOf(s, cardSel.value); return p ? { name: p.name, toMe: p.id === s.me } : null; }, onChange: () => { splitErr.textContent = ''; } });
+    const splitErr = h('div', { class: 'ferr', id: 're-split-err', role: 'alert' });
+    amt.addEventListener('input', split.update); cardSel.addEventListener('change', split.update);
     const save = () => {
       const ds = desc.value.trim();
       if (!Editors.setErr('re-desc', !ds ? 'Scrivi una descrizione.' : Calc.looksSensitive(ds) ? 'Non scrivere numeri di carta o IBAN.' : '')) return;
@@ -362,7 +368,8 @@ export const Editors = {
       if (!Editors.setErr('re-cat', Calc.category(s, catSel.value) ? '' : 'Scegli una categoria.')) return;
       const a = Money.parse(amt.value);
       if (!Editors.setErr('re-amt', a !== null && a > 0 && a <= MAX_CENTS ? '' : 'Scrivi un importo maggiore di zero.')) return;
-      const fields = { description: ds, cardId: cardSel.value, categoryId: catSel.value, amountCents: a, day: Number(day.value), active: true };
+      const fields = { description: ds, cardId: cardSel.value, categoryId: catSel.value, amountCents: a, day: Number(day.value), active: true, splitCents: split.value() };
+      if (fields.splitCents === null) { splitErr.textContent = 'La quota deve essere maggiore di zero e non più della spesa.'; $('#re-split-quota').focus(); return; }
       close();
       if (r) Toast.show(ctx.actions.updateRecurring(r, fields) ? 'Spesa ricorrente aggiornata' : 'Nessuna modifica da salvare');
       else { ctx.actions.createRecurring(fields); Toast.show('Spesa ricorrente creata'); }
@@ -376,7 +383,7 @@ export const Editors = {
       Editors.field('re-desc', 'Descrizione', desc),
       Editors.selectField('re-card', 'Carta', cardSel, 'Ogni mese la troverà da confermare il titolare della carta, nella sua Home.'),
       Editors.selectField('re-cat', 'Categoria', catSel),
-      Editors.field('re-amt', 'Ultimo importo (€)', amt, 'Ogni mese potrai correggerlo prima di confermare.'),
+      Editors.field('re-amt', 'Ultimo importo (€)', amt, 'Ogni mese potrai correggerlo prima di confermare.'), split.el, splitErr,
       Editors.selectField('re-day', 'Giorno del mese', day),
       h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 're-save', onclick: save }, r ? 'Salva modifiche' : 'Crea spesa ricorrente'), del)));
     Modal.open(d, trigger);

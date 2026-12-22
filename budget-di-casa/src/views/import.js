@@ -85,7 +85,7 @@ function metaOf(it) {
 const proposal = it => it.type === 'transfer' && it.proposed && !it.answered;
 /** Prelievo: giroconto in uscita verso i Contanti di casa. */
 const isWd = it => it.type === 'transfer' && it.sign < 0 && it.peerId === CASH_CARD_ID;
-const needsCheck = it => it.checks.amount || it.checks.date || (it.checks.sign && it.type !== 'transfer') || it.status === 'maybe' || !!it.pairMsg || proposal(it);
+const needsCheck = it => it.checks.amount || it.checks.date || (it.checks.sign && it.type !== 'transfer') || it.status === 'maybe' || !!it.pairMsg || !!it.quota || proposal(it);
 const badge = (text, cls, ic) => h('span', { class: 'imp-b ' + cls }, icon(ic, 14, 2.2), text);
 
 function rowHead(it) {
@@ -115,7 +115,13 @@ function rowInfo(it) {
     const other = it.type === 'income' ? 'un’altra entrata' : it.type === 'transfer' ? 'un altro giroconto' : 'un’altra spesa';
     out.push(h('p', { class: 'imp-msg warn' }, it.statusMsg + '. Includi la riga solo se è ' + other + '.'));
   }
-  if (proposal(it) && isWd(it)) {
+  if (it.quota) {
+    out.push(h('div', { class: 'imp-q' },
+      h('p', { class: 'imp-qt' }, h('span', { class: 'imp-b xfer' }, icon('swap', 14, 2.2), 'Possibile quota'), h('span', null, (it.sign < 0 ? 'È la tua quota di ' : 'È la quota di ' + (Calc.otherPerson(s.me) || {}).name + ' per ') + it.quota.title + '?')),
+      h('div', { class: 'imp-qb' },
+        h('button', { class: 'btn btn-primary', type: 'button', 'data-f': it.key + ':yes', onclick: () => ImportView.answerQuota(it) }, 'Sì, è la quota'),
+        h('button', { class: 'btn', type: 'button', 'data-f': it.key + ':no', onclick: () => ImportView.answer(it, false) }, it.sign < 0 ? 'No, è una spesa' : 'No, è un’entrata'))));
+  } else if (proposal(it) && isWd(it)) {
     out.push(h('div', { class: 'imp-q' },
       h('p', { class: 'imp-qt' }, h('span', { class: 'imp-b xfer' }, icon('wallet', 14, 2.2), 'Possibile prelievo'), h('span', null, 'È un prelievo di contanti? Andrà nei Contanti di casa, condivisi.')),
       h('div', { class: 'imp-qb' },
@@ -589,6 +595,12 @@ export const ImportView = {
     if (on && proposal(it)) it.answered = true;
     paintRow(it); paintFooter(); setFootErr('');
   },
+  /** Il bonifico salda una quota: diventa un giroconto che ricorda le spese saldate. */
+  answerQuota(it) {
+    const q = it.quota; if (!q) return;
+    it.type = 'transfer'; it.peerId = q.peerId || it.peerId; it.settles = q.settles;
+    ImportView.answer(it, true);
+  },
   answer(it, yes) {
     it.touched = true; it.error = '';
     if (yes) {
@@ -608,6 +620,7 @@ export const ImportView = {
     if (it.type === t) return;
     if (t === 'expense') it.sign = -1; else if (t === 'income') it.sign = 1;
     else if (!it.peerId) it.peerId = ImportReview.peerCard(App.state, S.cardId, S.format);
+    if (t !== 'transfer') it.settles = null;
     it.type = t; it.answered = true; it.touched = true; it.edited = true; it.error = '';
     refresh();
   },

@@ -26,7 +26,7 @@ try {
         assert.ok(a.equals(b), 'la Classica è cambiata: ' + who + ' ' + tab);
       }
       await prev.click('#nav-home'); await now.click('#nav-home');
-      await prev.click('#btn-add-expense'); await now.click('#btn-add-expense'); await now.evaluate(() => { const e = document.querySelector('#dlg-entry .px'); const x = document.createElement('span'); x.className = 'spacer'; e.replaceWith(x); });
+      await prev.click('#btn-add-expense'); await now.click('#btn-add-expense'); await now.evaluate(() => { const e = document.querySelector('#dlg-entry .px'); const x = document.createElement('span'); x.className = 'spacer'; e.replaceWith(x); document.querySelectorAll('#dlg-entry .px').forEach(n => n.remove()); });
       assert.ok((await shot(prev, 'classica-prima-' + who + '-spesa')).equals(await shot(now, 'classica-dopo-' + who + '-spesa')), 'la Classica è cambiata: nuova spesa ' + who);
       await now.keyboard.press('Escape'); await prev.context().close();
     }

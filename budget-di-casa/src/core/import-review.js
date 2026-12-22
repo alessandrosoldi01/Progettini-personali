@@ -4,6 +4,7 @@
 import { Calc } from './calc.js';
 import { Dates } from './dates.js';
 import { Money } from './money.js';
+import { Split } from './split.js';
 import { descSim, norm } from './ocr-parse.js';
 import { CASH_CARD_ID } from './constants.js';
 
@@ -234,6 +235,15 @@ export const ImportReview = {
         }
       }
     }
+    // bonifico con lo stesso importo di una quota da saldare: si chiede se è quella (mai in automatico)
+    const owed = new Set();
+    for (const it of items) if (it.settles) Object.keys(it.settles).forEach(k => owed.add(k));
+    for (const it of items) {
+      it.quota = null;
+      if (it.settles || it.status || it.answered || it.withdrawal || !usable(it)) continue;
+      it.quota = Split.match(state, cardId, ImportReview.signed(it), it.date, owed);
+      if (it.quota) Object.keys(it.quota.settles).forEach(k => owed.add(k));
+    }
     for (const it of items) if (!it.touched) it.selected = ImportReview.defaultSelected(it);
     return items;
   },
@@ -243,7 +253,7 @@ export const ImportReview = {
    * Lo stesso per i possibili prelievi ("Sì, è un prelievo" / "No, è una spesa"): giroconto verso i Contanti di casa.
    */
   defaultSelected(it) {
-    if (it.status || it.type === 'transfer') return false;
+    if (it.status || it.quota || it.type === 'transfer') return false;
     return ImportReview.signed(it) < 0;
   },
 
@@ -252,7 +262,7 @@ export const ImportReview = {
     const note = composeNote(it.desc, it.note);
     if (it.type === 'transfer') {
       const out = it.sign < 0;
-      return { type: 'transfer', amountCents: it.cents, date: it.date, note, fromCardId: out ? cardId : it.peerId, toCardId: out ? it.peerId : cardId };
+      return { type: 'transfer', amountCents: it.cents, date: it.date, note, fromCardId: out ? cardId : it.peerId, toCardId: out ? it.peerId : cardId, ...(it.settles ? { settles: it.settles } : {}) };
     }
     return { type: it.type, amountCents: it.cents, date: it.date, note, cardId, categoryId: ImportReview.categoryOf(it) };
   },

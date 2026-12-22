@@ -176,3 +176,37 @@ html[data-skin="notte"] :is(.px-h1,.px-big,.px-num,.px-yt b){font-weight:600}
 html[data-skin="minimal"] .px-day .txic{width:26px;background:none;color:var(--muted)}
 .px-ticket.big{grid-template-columns:minmax(0,1fr) 92px;--cut:108px}
 html[data-skin="minimal"] #plus-card .wcard{box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+/* ---------------- Spese condivise ---------------- */
+.sp-row{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:8px;flex:none}
+.sp-row[hidden],.sp-r[hidden]{display:none}
+.sp-l{position:relative;flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:11px;cursor:pointer}
+.sp-in{position:absolute;left:0;top:50%;width:26px;height:26px;margin:-13px 0 0;opacity:0}
+.sp-ck{width:26px;height:26px;flex:none;border-radius:8px;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;color:transparent}
+.sp-in:checked + .sp-ck{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.sp-in:focus-visible + .sp-ck{outline:3px solid var(--focus);outline-offset:2px}
+.sp-t{display:flex;flex-direction:column;min-width:0;font-size:15px;font-weight:600;line-height:1.25}
+.sp-s{font-size:14px;font-weight:400;color:var(--muted)}
+.sp-r{display:flex;align-items:center;gap:6px;font-size:16px;color:var(--muted)}
+.sp-q{width:96px;height:44px;padding:0 10px;border:1px solid var(--rb);border-radius:12px;background:var(--row-strong);color:var(--text);font-size:16px;font-weight:600;text-align:right}
+.sp-due{margin:10px 0 0;font-size:14px;color:var(--muted)}
+.sp-got{margin:2px 0 0}
+.px-split{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:2px 12px;width:calc(100% - 40px);margin:12px 20px 0;padding:12px 16px;border:0;border-radius:var(--rrad);background:var(--row);box-shadow:inset 0 0 0 1.5px var(--accent-ink)}
+.px-split .px-num{font-size:26px}
+.px-split .px-t2{min-width:0;max-width:150px}
+html[data-skin="notte"] .px-split{margin-left:12px;margin-right:12px;width:calc(100% - 24px)}
+/* Nuova spesa: "Dividi" sta accanto alla nota, così il tastierino resta intero; la quota appare solo se serve */
+.sp-chip{position:relative;flex:none;height:44px;display:flex;align-items:center;gap:7px;padding:0 4px 0 10px;font-size:15px;font-weight:600;color:inherit;cursor:pointer}
+.sp-chip[hidden]{display:none}
+.sp-chip .sp-ck{width:22px;height:22px;border-radius:7px}
+.sp-chip .sp-in{left:10px}
+.meta-row .notein{text-overflow:ellipsis}
+.sp-row > .sp-t{flex:1}
+@media (max-height:860px){
+  html[data-skin="wallet"] #dlg-entry .cats:has(~ .sp-row:not([hidden])){grid-template-rows:54px}
+  html[data-skin="notte"] #dlg-entry .cats:has(~ .sp-row:not([hidden])){grid-template-rows:66px}
+  html[data-skin="minimal"] #dlg-entry .cats:has(~ .sp-row:not([hidden])){grid-template-rows:44px}
+}
+@media (max-height:760px){
+  .sp-row{min-height:44px;margin-top:2px}
+  :is(html,#_) #dlg-entry .cats:has(~ .sp-row:not([hidden])){grid-template-rows:44px}
+}

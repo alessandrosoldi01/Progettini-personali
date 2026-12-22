@@ -71,10 +71,18 @@ export const Model = {
     } else {
       if (!Model.isId(d.cardId)) return null;
       t.cardId = d.cardId; t.categoryId = Model.isId(d.categoryId) ? d.categoryId : null;
+      if (d.type === 'expense') t.splitCents = Model.splitOf(d.splitCents, amountCents);
+    }
+    if (d.type === 'transfer' && d.settles && typeof d.settles === 'object') {
+      const m = {};
+      for (const k of Object.keys(d.settles).slice(0, 500)) if (Model.isId(k) && Model.positiveCents(d.settles[k]) !== null) m[k] = d.settles[k];
+      if (Object.keys(m).length) t.settles = m;
     }
     return t;
   },
 
+  /** Quota dell'altra persona in una spesa condivisa: 0 = non condivisa, mai più dell'importo. */
+  splitOf(v, amountCents) { return Math.min(Model.positiveCents(v) || 0, amountCents); },
   category(id, d) {
     if (!Model.isId(id) || !d) return null;
     const name = Model.str(d.name, 30);
@@ -117,7 +125,7 @@ export const Model = {
       }
     }
     return {
-      id, description, amountCents, day, cardId: d.cardId,
+      id, description, amountCents, day, cardId: d.cardId, splitCents: Model.splitOf(d.splitCents, amountCents),
       categoryId: Model.isId(d.categoryId) ? d.categoryId : null,
       active: d.active !== false, handled,
       createdAt: Model.millis(d.createdAt)
@@ -174,12 +182,14 @@ export const Model = {
     const d = { type: draft.type, amountCents: draft.amountCents, date: draft.date, note: Model.str(draft.note, 80), createdBy: uid, authorId: personId };
     if (draft.type === 'transfer') { d.fromCardId = draft.fromCardId; d.toCardId = draft.toCardId; }
     else { d.cardId = draft.cardId; d.categoryId = draft.categoryId; }
+    if (draft.type === 'expense' && draft.splitCents) d.splitCents = draft.splitCents;
+    if (draft.type === 'transfer' && draft.settles) d.settles = draft.settles;
     if (draft.recurringId) d.recurringId = draft.recurringId;
     return d;
   },
   /** Solo i campi modificabili di una transazione esistente (il tipo e l'autore non cambiano). */
   txPatch(original, draft) {
-    const keys = original.type === 'transfer' ? ['amountCents', 'date', 'note', 'fromCardId', 'toCardId'] : ['amountCents', 'date', 'note', 'cardId', 'categoryId'];
+    const keys = original.type === 'transfer' ? ['amountCents', 'date', 'note', 'fromCardId', 'toCardId'] : ['amountCents', 'date', 'note', 'cardId', 'categoryId', 'splitCents'];
     const next = Object.assign({}, draft, { note: Model.str(draft.note, 80) });
     return Model.changed(original, next, keys);
   },
@@ -194,7 +204,7 @@ export const Model = {
     return { name: Model.str(cat.name, 30), icon: cat.icon, kind: cat.kind, archived: !!cat.archived, order: Number.isFinite(cat.order) ? cat.order : 1000 };
   },
   recurringDoc(rec) {
-    return { description: Model.str(rec.description, 30), cardId: rec.cardId, categoryId: rec.categoryId, amountCents: rec.amountCents, day: rec.day, active: rec.active !== false };
+    return { description: Model.str(rec.description, 30), cardId: rec.cardId, categoryId: rec.categoryId, amountCents: rec.amountCents, day: rec.day, active: rec.active !== false, splitCents: rec.splitCents || 0 };
   },
   /** Chiavi da rimuovere dallo storico "gestito" per tenerne al massimo RECURRING_HANDLED_KEEP (le più recenti). */
   handledToPrune(handled, addingKey) {

@@ -6,6 +6,7 @@ import { Modal } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
+import { Split } from '../core/split.js';
 import { App } from '../app.js';
 
 const row = (label, value) => h('div', { class: 'drow' }, h('dt', null, label), h('dd', null, value));
@@ -22,6 +23,7 @@ export const Detail = {
     const rows = [row('Data', Dates.long(t.date)), row('Mese di budget', cy.name(l.y, l.m))];
     if (t.type === 'transfer') rows.push(row('Da', Calc.cardName(s, t.fromCardId) + owner(t.fromCardId)), row('A', Calc.cardName(s, t.toCardId) + owner(t.toCardId)));
     else rows.push(row('Carta', Calc.cardName(s, t.cardId) + owner(t.cardId)), row('Categoria', Calc.categoryName(s, t.categoryId)));
+    if (t.splitCents && Split.debtorOf(s, t.cardId)) rows.push(row('Quota di ' + Split.debtorOf(s, t.cardId).name, Money.format(t.splitCents) + (Split.left(s, t) ? ', da saldare' : ', saldata')));
     if (t.note) rows.push(row('Nota', t.note));
     const masc = t.type === 'transfer';
     rows.push(row(masc ? 'Registrato da' : 'Registrata da', authorName));
