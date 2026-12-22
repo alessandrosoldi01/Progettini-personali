@@ -93,6 +93,13 @@ una sola per tutti e due ("li teniamo a casa").
   `firestore.rules` impediscono in più di eliminare o "regalare" la carta condivisa, di cambiarne il saldo
   iniziale e di dichiarare condivisa qualsiasi altra carta; consentono a entrambi di aggiornarla.
 
+## Grafica Nuova (1.4.0)
+
+In Impostazioni si sceglie "Classica" o "Nuova" e, per la Nuova, il tema: Wallet, Minimal, Notte o Automatico
+(iPhone chiaro = Minimal, scuro = Notte). La scelta vale solo per quel telefono; dati e logica sono gli stessi.
+"Il nostro mese" (solo nella Nuova) racconta il mese finito: legge i dati e non li modifica.
+Esiti delle prove: `design/VERIFICA.md`.
+
 ## Importa da screenshot
 
 Home → **Importa da screenshot** → scegli uno o più screenshot dell'elenco movimenti (pensato per MPS e
