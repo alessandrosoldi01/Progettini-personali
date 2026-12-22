@@ -26,7 +26,7 @@ const facts = page => page.evaluate(sel => {
   const cats = cat ? Array.from(cat.querySelectorAll('title'), e => e.textContent) : Array.from(v.querySelectorAll('.cbar'), e => e.querySelector('.cb-n').textContent + ': ' + e.querySelector('.cb-v').firstChild.textContent + ' (' + e.querySelector('.cb-p').textContent + ')');
   return { cats: cats.map(x => x.replace(/\u00a0/g, ' ')), hero: t('.hero'), tiles: t('.tile'), month: t('.monthnav, .mn-today'), budget: t('#budget-box'), bars: Array.from(v.querySelectorAll('[role=progressbar]'), e => e.getAttribute('aria-valuetext')), cash: t('#cash-box'),
     heads: t('h1, h2, h3'), months: t('#chart-months'), monthsAria: Array.from(v.querySelectorAll('#chart-months svg'), e => e.getAttribute('aria-label')), split: t('#chart-split'), cards: t('.glist, .group .hint'), chips: t('.chip'), active: t('#ins-active'), sum: t('#ins-summary'), list: t('#ins-list > *'),
-    buttons: Array.from(v.querySelectorAll('button:not(#story-replay)'), b => (b.id || '') + '|' + (b.getAttribute('aria-label') || b.textContent) + '|' + b.disabled).sort() };
+    buttons: Array.from(v.querySelectorAll('button:not(#story-replay):not(#year-open)'), b => (b.id || '') + '|' + (b.getAttribute('aria-label') || b.textContent) + '|' + b.disabled).sort() };
 }, V).then(f => { f.heads.sort(); return f; });
 
 async function walk(page, name) {
@@ -84,6 +84,7 @@ try {
       if (step) for (const p of [prev, page]) { await p.click(step); await p.waitForTimeout(800); }
       // la 1.3.0 scriveva "null" sotto un elenco vuoto: corretto, quindi si toglie dal confronto
       await prev.evaluate(() => { for (const n of Array.from(document.querySelector('#ins-list').childNodes)) if (n.nodeType === 3) n.remove(); });
+      await page.evaluate(() => document.querySelectorAll('#main .px').forEach(e => e.remove())); // novità volute della 1.5
       const a = await shot(prev, 'classica-prima', { fullPage: true }), b = await shot(page, 'classica-dopo', { fullPage: true });
       assert.ok(a.equals(b), 'Insight Classica cambiato ' + step);
     }

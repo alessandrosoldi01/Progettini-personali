@@ -2,9 +2,10 @@
    Tutti i dati letti sono trattati come NON fidati: tipi, lunghezze e valori vengono controllati,
    e un documento malformato viene scartato (o normalizzato) invece di rompere l'app.
    Funzioni pure: nessuna dipendenza da Firebase. */
-import { CASH_CARD_ID, CASH_CARD, MAX_CENTS, PERSON_IDS, CARD_STYLE_IDS, CAT_ICON_CHOICES, TX_TYPES, SETTINGS_DOCS, DEFAULT_CYCLE_START, RECURRING_HANDLED_KEEP } from './constants.js';
+import { CASH_CARD_ID, CASH_CARD, MAX_CENTS, PERSON_IDS, CAT_ICON_CHOICES, TX_TYPES, SETTINGS_DOCS, DEFAULT_CYCLE_START, RECURRING_HANDLED_KEEP } from './constants.js';
 import { Dates } from './dates.js';
 import { normalizeStart, cleanOverrides } from './cycle.js';
+import { CardStyle } from './card-style.js';
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -33,10 +34,13 @@ export const Model = {
     const last4 = typeof d.last4 === 'string' && /^\d{4}$/.test(d.last4) ? d.last4 : '';
     // la carta Contanti condivisa vale solo con il suo id fisso: un flag "shared" altrove si ignora
     const shared = id === CASH_CARD_ID && d.shared === true;
+    const rawStyle = CardStyle.valid(d.style) ? d.style : 'aurora', styleSet = d.styleSet === true;
     return {
       id, ownerUid: d.ownerUid, shared,
       ownerId: shared ? null : (Model.personOf(profiles, d.ownerUid) || Model.personId(d.ownerId)),
-      name, style: CARD_STYLE_IDS.includes(d.style) ? d.style : 'aurora', last4,
+      name, last4,
+      // stile mostrato (MPS e Buddybank si riconoscono da soli) e stile salvato; styleSet = scelto a mano
+      style: shared ? rawStyle : CardStyle.effective(id, name, rawStyle, styleSet), rawStyle, styleSet,
       initialCents: Model.cents(d.initialCents) ?? 0,
       archived: d.archived === true,
       order: Number.isFinite(d.order) ? d.order : null,
@@ -122,7 +126,7 @@ export const Model = {
 
   /** Raccoglie i documenti di `settings`: profili, prenotazioni delle persone, mese di budget, versione dello storico. */
   settings(docs) {
-    const out = { profiles: {}, claims: {}, cycleStart: DEFAULT_CYCLE_START, cycleSet: false, cycleOverrides: {}, ledgerVersion: 0 };
+    const out = { profiles: {}, claims: {}, cycleStart: DEFAULT_CYCLE_START, cycleSet: false, cycleOverrides: {}, ledgerVersion: 0, trips: [] };
     for (const { id, data } of docs) {
       if (!data) continue;
       if (id.startsWith(SETTINGS_DOCS.profilePrefix)) {
@@ -137,11 +141,24 @@ export const Model = {
         // mesi con inizio personalizzato { "YYYY-MM": "YYYY-MM-DD" }: si tengono solo chiavi e date valide
         // (la coerenza tra mesi vicini la controlla createCycle, che ignora gli inizi che si sovrappongono)
         for (const o of cleanOverrides(data.overrides)) out.cycleOverrides[o.key] = o.date;
+      } else if (id.startsWith(SETTINGS_DOCS.tripPrefix)) {
+        const t = Model.trip(id.slice(SETTINGS_DOCS.tripPrefix.length), data);
+        if (t) out.trips.push(t);
       } else if (id === SETTINGS_DOCS.ledger) {
         out.ledgerVersion = Number.isSafeInteger(data.version) ? data.version : 0;
       }
     }
+    out.trips.sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : a.id < b.id ? -1 : 1));
     return out;
+  },
+  /** Viaggio o evento: { name, from, to, auto, tx: { idSpesa: true|false } }. I movimenti non vengono mai modificati. */
+  trip(id, d) {
+    if (!Model.isId(id) || !d) return null;
+    const name = Model.str(d.name, 40);
+    if (!name || !Dates.isValid(d.from) || !Dates.isValid(d.to) || d.to < d.from) return null;
+    const tx = {};
+    if (d.tx && typeof d.tx === 'object') for (const k of Object.keys(d.tx).slice(0, 3000)) if (Model.isId(k) && typeof d.tx[k] === 'boolean') tx[k] = d.tx[k];
+    return { id, name, from: d.from, to: d.to, auto: d.auto !== false, tx };
   },
 
   /** Persona già associata a un altro account? (profili + prenotazioni) */
@@ -167,7 +184,7 @@ export const Model = {
     return Model.changed(original, next, keys);
   },
   cardDoc(card, uid, personId) {
-    return { ownerUid: uid, ownerId: personId, name: Model.str(card.name, 40), style: card.style, last4: card.last4 || '', initialCents: card.initialCents, archived: !!card.archived, ...(Number.isFinite(card.order) ? { order: card.order } : {}) };
+    return { ownerUid: uid, ownerId: personId, name: Model.str(card.name, 40), style: card.style, last4: card.last4 || '', initialCents: card.initialCents, archived: !!card.archived, ...(card.styleSet ? { styleSet: true } : {}), ...(Number.isFinite(card.order) ? { order: card.order } : {}) };
   },
   /** Carta Contanti condivisa (creata una volta sola, vedi repo.ensureCashCard). ownerUid = chi la crea (regole). */
   cashCardDoc(uid) {

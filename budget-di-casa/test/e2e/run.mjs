@@ -179,6 +179,7 @@ async function newPhone(name, server) {
   context.on('request', req => { const u = new URL(req.url()); if (!isLocal(u)) outside.set(req, { url: u.href, failure: null }); });
   context.on('requestfailed', req => { const o = outside.get(req); if (o) o.failure = (req.failure() || {}).errorText || '?'; });
   context.on('requestfinished', req => { const o = outside.get(req); if (o) o.failure = 'COMPLETATA'; });
+  if (!SKIN) await context.addInitScript(() => { try { const k = 'bdc.prefs.v1'; if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ look: 'classica', lookV: 2 })); } catch (e) { /* pagina senza memoria */ } });
   if (SKIN) await context.addInitScript(skin => {
     try { const k = 'bdc.prefs.v1', p = JSON.parse(localStorage.getItem(k) || '{}'); if (!p.look) localStorage.setItem(k, JSON.stringify(Object.assign(p, { look: 'nuova', skin }))); } catch (e) { /* pagina senza memoria */ }
   }, SKIN);

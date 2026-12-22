@@ -89,6 +89,7 @@ export function createStore({ repo, storage, today, onlineFn }) {
       cycleStart: settings.cycleStart,
       cycleOverrides: settings.cycleOverrides,
       ledgerVersion: settings.ledgerVersion,
+      trips: settings.trips || [],
       // da qui in poi i movimenti sono tutti caricati (i mesi più vecchi servono lo storico)
       windowStart: full ? windowStart : txStart,
       preSums: preOk ? pre.sums : {},

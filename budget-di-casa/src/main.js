@@ -10,12 +10,14 @@ import { Prefs } from './ui/prefs.js';
 import { Splash } from './ui/splash.js';
 import { SyncBar } from './ui/syncbar.js';
 import { App } from './app.js';
+import { CardStyle } from './core/card-style.js';
 import { registerServiceWorker } from './sw-register.js';
 
 function storage() { try { const s = window.localStorage; s.getItem('x'); return s; } catch (e) { return null; } }
 
 function start() {
   Theme.apply(Prefs.get().lastPerson);
+  CardStyle.hints = Prefs.get().importCards;
   let fb;
   try {
     fb = initFirebase();

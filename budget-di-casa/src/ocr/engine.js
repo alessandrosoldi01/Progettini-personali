@@ -11,7 +11,7 @@
    Il risultato ({ lines, bands, width, height }) va a parsePage (core/ocr-parse.js). */
 import { createWorker } from 'tesseract.js';
 import { wordsFromTsv, linesFromWords, parsePage, parseAmount, bandFacts, bandOf } from '../core/ocr-parse.js';
-import { grayOf, backgroundOf, isDark, binarize, findBands, amountBox, inkColor, crop, threshold, grayFor, toPGM } from '../core/ocr-image.js';
+import { grayOf, backgroundOf, isDark, binarize, skewOf, shear, flatten, findBands, amountBox, inkColor, crop, threshold, grayFor, toPGM } from '../core/ocr-image.js';
 import { Dates } from '../core/dates.js';
 
 /* global __OCR_BASE__ */
@@ -21,6 +21,7 @@ const SIMD_PROBE = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1
 const MAX_PIXELS = 16000000; // limite delle canvas su iOS
 const PAGE = { tessedit_pageseg_mode: '4', tessedit_char_whitelist: '' }; // una colonna, righe di altezza diversa
 const AMOUNT = { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789,.-+€' }; // una riga, solo l'importo
+const RECEIPT = { tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }; // scontrino: un blocco di righe
 const BAND = { tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }; // un blocco di testo
 
 export function simdSupported() {
@@ -52,10 +53,11 @@ async function decode(file) {
  * Pixel dello screenshot. Gli screenshot (3x) si leggono alla loro grandezza: ingrandirli peggiora i
  * risultati (provato); si ingrandiscono solo le immagini piccole.
  */
-function pixelsOf(src) {
+function pixelsOf(src, maxW) {
   const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight;
   if (!w0 || !h0) throw new OcrError('ocr/image');
   let scale = w0 < 700 ? Math.min(2, 1100 / w0) : 1;
+  if (maxW && w0 * scale > maxW) scale = maxW / w0;
   if (w0 * h0 * scale * scale > MAX_PIXELS) scale = Math.sqrt(MAX_PIXELS / (w0 * h0));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w0 * scale));
@@ -163,6 +165,24 @@ export async function createOcrEngine(opts) {
       }
       quiet = false;
       return page;
+    },
+    /** Foto di uno scontrino: solo le righe di testo. La foto resta in memoria e non viene salvata né inviata. */
+    async readReceipt(file) {
+      let src;
+      try { src = await decode(file); } catch (e) { throw new OcrError('ocr/image'); }
+      let img;
+      try { img = pixelsOf(src, 1500); } finally { if (src && src.close) src.close(); }
+      const L = grayOf(img), w = img.width, h = img.height;
+      quiet = false;
+      // sfondo portato a bianco (ombre, carta ingiallita) e righe raddrizzate se la foto è storta
+      const bin = binarize(L, w, h, { invert: false, win: Math.round(w * 0.045), k: 0.3 }), skew = skewOf(bin, w, h);
+      // due letture, grigio e bianco/nero: sbagliano in punti diversi, così core/receipt.js può confrontarle
+      const out = [];
+      for (const img2 of [flatten(L, w, h), bin]) {
+        const d = await rec(toPGM({ data: skew ? shear(img2, w, h, skew) : img2, width: w, height: h }), RECEIPT, { text: false, tsv: true });
+        out.push(linesFromWords(wordsFromTsv(d.tsv)).map(l => l.text));
+      }
+      return out;
     },
     terminate() { const wk = worker; worker = null; return wk ? wk.terminate() : Promise.resolve(); }
   };

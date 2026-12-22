@@ -8,6 +8,7 @@ import { Calc } from '../core/calc.js';
 import { Dates } from '../core/dates.js';
 import { Prefs } from '../ui/prefs.js';
 import { CARD_STYLES, CAT_ICON_CHOICES, PEOPLE, MAX_CENTS } from '../core/constants.js';
+import { CardStyle, MATERIALS, COLORS, DESIGNS } from '../core/card-style.js';
 import { App } from '../app.js';
 import { Detail } from './detail.js';
 
@@ -40,7 +41,10 @@ export const Editors = {
     const s = App.state, me = s.me;
     if (card && !Calc.canEditCard(card, App.uid)) { Detail.card(card, trigger); return; }
     const d = sheet(), c = card;
-    const st = { style: c ? c.style : (me === 'giu' ? 'orchidea' : 'aurora') };
+    // finché lo stile non si sceglie a mano, MPS e Buddybank si riconoscono da sole (anche mentre si scrive il nome)
+    const base = c ? c.rawStyle : (me === 'giu' ? 'orchidea' : 'aurora');
+    const st = { style: c ? c.style : base, touched: c ? c.styleSet : false };
+    const mk = Object.assign({ material: 'metallo', color: 'blu', design: 'onde' }, CardStyle.parse(st.style));
     const close = () => Modal.close(d);
     const name = h('input', { class: 'inp', id: 'ce-name', type: 'text', maxlength: '24', autocomplete: 'off', value: c ? c.name : '', placeholder: 'Es. Carta Intesa' });
     const l4 = h('input', { class: 'inp', id: 'ce-l4', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '19', value: c ? c.last4 : '', placeholder: 'Es. 4821', 'aria-describedby': 'ce-l4-hint' });
@@ -50,6 +54,7 @@ export const Editors = {
     const pvBack = h('div', { class: 'wback' });
     const moves = c ? Calc.cardBalance(c, s.transactions, s.preSums) - c.initialCents : 0;
     const update = () => {
+      if (!st.touched) { st.style = CardStyle.effective(c ? c.id : null, name.value, base, false); mark(); }
       pvCard.className = 'wcard cs-' + st.style; pvBack.className = 'wback cb-' + st.style;
       pv.name.textContent = name.value.trim() || 'Nuova carta';
       pv.l4.textContent = /^\d{4}$/.test(l4.value) ? '•••• ' + l4.value : '';
@@ -67,11 +72,20 @@ export const Editors = {
     name.addEventListener('input', update); init.addEventListener('input', update);
     const sw = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Stile della carta' }, CARD_STYLES.map(x => h('button', {
       class: 'swatch cs-' + x.id, type: 'button', 'aria-pressed': String(st.style === x.id), 'aria-checked': String(st.style === x.id), 'data-style': x.id,
-      onclick: () => {
-        st.style = x.id;
-        sw.querySelectorAll('.swatch').forEach(b => { const on = b.dataset.style === x.id; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-checked', String(on)); });
-        update();
-      } }, h('span', { class: 'ck', 'aria-hidden': 'true' }, icon('check', 14, 3)), x.name)));
+      onclick: () => choose(x.id) }, h('span', { class: 'ck', 'aria-hidden': 'true' }, icon('check', 14, 3)), x.name)),
+    h('button', { class: 'swatch px-mk', type: 'button', id: 'ce-make', 'data-style': 'x', 'aria-expanded': 'false', onclick: () => choose(CardStyle.make(mk.material, mk.color, mk.design)) }, h('span', { class: 'ck', 'aria-hidden': 'true' }, icon('check', 14, 3)), 'Crea la tua'));
+    const opt = (key, label, list) => h('div', { class: 'mk-r', role: 'group', 'aria-label': label }, h('span', { class: 'flabel' }, label), h('div', { class: 'mk-o mk-' + key }, list.map(([v, l]) => h('button', {
+      type: 'button', 'data-mk': key + ':' + v, class: key === 'color' ? 'mk-c cs-x mt-opaco di-liscio co-' + v : 'mk-b', 'aria-label': l, 'aria-pressed': 'false',
+      onclick: () => { mk[key] = v; choose(CardStyle.make(mk.material, mk.color, mk.design)); } }, key === 'color' ? icon('check', 16, 3) : l))));
+    const maker = h('div', { class: 'mk', id: 'ce-maker', hidden: true }, opt('material', 'Materiale', MATERIALS), opt('color', 'Colore', COLORS), opt('design', 'Disegno', DESIGNS));
+    function choose(style) { st.style = style; st.touched = true; mark(); update(); }
+    function mark() {
+      const own = !!CardStyle.parse(st.style);
+      sw.querySelectorAll('.swatch').forEach(b => { const on = own ? b.dataset.style === 'x' : b.dataset.style === st.style; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-checked', String(on)); });
+      const m = $('#ce-make', sw); m.className = 'swatch px-mk ' + (own ? 'cs-' + st.style : ''); m.setAttribute('aria-expanded', String(own));
+      maker.hidden = !own;
+      maker.querySelectorAll('[data-mk]').forEach(b => { const [k, v] = b.dataset.mk.split(':'); b.setAttribute('aria-pressed', String(mk[k] === v)); });
+    }
     const save = () => {
       const nm = name.value.trim();
       if (!Editors.setErr('ce-name', !nm ? 'Scrivi un nome per la carta.' : Calc.looksSensitive(nm) ? 'Non inserire il numero della carta nel nome.' : '')) return;
@@ -79,7 +93,7 @@ export const Editors = {
       if (!Editors.setErr('ce-l4', last4 === '' || /^\d{4}$/.test(last4) ? '' : 'Inserisci esattamente 4 cifre oppure lascia vuoto.')) return;
       const ic = init.value.trim() === '' ? 0 : Money.parse(init.value);
       if (!Editors.setErr('ce-init', ic !== null && Math.abs(ic) <= MAX_CENTS ? '' : 'Importo non valido: scrivi ad esempio 250,00.')) return;
-      const fields = { name: nm, style: st.style, last4, initialCents: ic };
+      const fields = Object.assign({ name: nm, last4, initialCents: ic }, st.touched ? { style: st.style, styleSet: true } : c ? {} : { style: base });
       close();
       if (c) {
         Toast.show(ctx.actions.updateCard(c, fields) ? 'Carta aggiornata' : 'Nessuna modifica da salvare', { icon: 'check' });
@@ -102,7 +116,7 @@ export const Editors = {
     d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader(c ? 'Modifica carta' : 'Nuova carta', 'sheet-title', close),
       h('div', { class: 'preview', 'aria-hidden': 'true' }, pvBack, pvCard),
       Editors.field('ce-name', 'Nome della carta', name),
-      h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Stile'), sw),
+      h('div', { class: 'field' }, h('span', { class: 'flabel' }, 'Stile'), sw, maker),
       Editors.field('ce-l4', 'Ultime 4 cifre (facoltative)', l4, 'Solo le ultime 4 cifre. Non inserire mai il numero completo, il CVV o l’IBAN.'),
       Editors.field('ce-init', 'Saldo iniziale (€)', init, c
         ? 'Il saldo mostrato è sempre calcolato: saldo iniziale + ricariche − spese ± giroconti.'

@@ -18,8 +18,9 @@ export const Prefs = {
     try { const s = storage(); p = JSON.parse((s && s.getItem(KEY)) || '{}') || {}; } catch (e) { p = {}; }
     cache = {
       mode: p.mode === 'light' ? 'light' : 'dark',
-      // grafica: 'classica' (predefinita) o 'nuova' con il suo tema; chi non sceglie resta com'era
-      look: p.look === 'nuova' ? 'nuova' : 'classica',
+      // grafica: 'nuova' (predefinita, tema Wallet) o 'classica'. Dalla 1.5 la prima apertura passa a Wallet una volta
+      // sola (lookV); da lì in poi vale la scelta fatta in Impostazioni
+      look: p.lookV === 2 && p.look === 'classica' ? 'classica' : 'nuova', lookV: 2,
       skin: ['wallet', 'minimal', 'notte', 'auto'].includes(p.skin) ? p.skin : 'wallet',
       // "Il nostro mese": ultimo mese già visto o saltato su questo telefono ("YYYY-MM")
       storySeen: typeof p.storySeen === 'string' && /^\d{4}-\d{2}$/.test(p.storySeen) ? p.storySeen : null,

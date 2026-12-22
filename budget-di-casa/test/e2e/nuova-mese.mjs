@@ -31,7 +31,7 @@ try {
     await page.reload(); await page.waitForSelector('#home-total'); await page.waitForSelector('.syncbar.ok'); await page.waitForTimeout(400);
     await setLook(page, 'nuova', skin); await page.click('#nav-home');
     await page.waitForSelector('#story-card'); await shot(page, 'm-' + skin + '-home');
-    for (const b of await measure(page)) if (!/wcard-edit|home-add-card|pdot/.test(b)) bad.push(skin + ' home ' + b); // il carosello sborda di proposito
+    for (const b of await measure(page)) if (!/wcard-edit|wcard-open|home-add-card|pdot/.test(b)) bad.push(skin + ' home ' + b); // il carosello sborda di proposito
     await page.click('#story-open');
     for (const [i, k] of KINDS.entries()) {
       assert.equal(await kind(page), k);

@@ -19,6 +19,7 @@ import { Home } from './views/home.js';
 import { Insight } from './views/insight.js';
 import { Settings } from './views/settings.js';
 import { Entry } from './views/entry.js';
+import { Plus } from './views/plus.js';
 
 const LOAD_SLOW_MS = 10000;
 
@@ -248,6 +249,7 @@ export const App = {
     main.replaceChildren(view);
     if (App.tab === 'home') Home.mounted();
     if (App.tab === 'insight') Insight.mounted();
+    Plus.refresh();
     Anim.fills(view, !!o.keep);
     if (o.anchor) {
       const a = document.getElementById(o.anchor);

@@ -23,7 +23,7 @@ for (const [p, u] of [['ale', U.ale], ['giu', U.giu]]) {
   await E.adminSet('settings', 'person-' + p, { uid: u.uid });
 }
 for (const [i, c] of DEFAULT_CATEGORIES.entries()) await E.adminSet('categories', c.id, { name: c.name, icon: c.icon, kind: c.kind, archived: false, order: i });
-const card = (id, u, p, o) => E.adminSet('cards', id, Object.assign({ ownerUid: u.uid, ownerId: p, last4: '', initialCents: 0, archived: false }, o));
+const card = (id, u, p, o) => E.adminSet('cards', id, Object.assign({ ownerUid: u.uid, ownerId: p, last4: '', initialCents: 0, archived: false, styleSet: true }, o));
 await card('conto', U.ale, 'ale', { name: 'Conto corrente', last4: '4821', style: 'aurora', initialCents: 135000, order: 0 });
 await card('quot', U.ale, 'ale', { name: 'Carta quotidiana', last4: '7730', style: 'notte', initialCents: 15000, order: 1 });
 await card('gconto', U.giu, 'giu', { name: 'Conto Giulia', last4: '1144', style: 'orchidea', initialCents: 98000, order: 0 });
@@ -48,6 +48,8 @@ export const old = process.env.OLD_DOCS ? await startServer({ port: 0, root: pat
 
 export async function phone(server, u, o) {
   const context = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'it-IT', timezoneId: 'Europe/Rome', colorScheme: 'dark', reducedMotion: 'reduce' }, o || {}));
+  // le prove partono dalla Classica (com'era prima della 1.5), salvo o.fresh = telefono nuovo
+  if (!o || !o.fresh) await context.addInitScript(() => { if (!localStorage.getItem('bdc.prefs.v1')) localStorage.setItem('bdc.prefs.v1', JSON.stringify({ look: 'classica', lookV: 2 })); });
   const page = await context.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
   page.on('pageerror', e => problems.push('pageerror ' + e.message));

@@ -230,3 +230,45 @@ export function inkColor(img, bg, r) {
   if (R > G + 50 && R > B + 40) return 'red';
   return 'neutral';
 }
+
+/** Grigio con lo sfondo portato a bianco: via ombre e carta scura, i bordi delle lettere restano morbidi (foto). */
+export function flatten(L, w, h, cell = 24) {
+  const gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), top = new Uint8Array(gw * gh), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((y / cell) | 0) * gw + ((x / cell) | 0); if (L[y * w + x] > top[i]) top[i] = L[y * w + x]; }
+  const at = (i, j) => top[Math.max(0, Math.min(gh - 1, j)) * gw + Math.max(0, Math.min(gw - 1, i))];
+  for (let y = 0; y < h; y++) {
+    const fy = y / cell - 0.5, j = Math.floor(fy), b = fy - j;
+    for (let x = 0; x < w; x++) {
+      const fx = x / cell - 0.5, i = Math.floor(fx), a = fx - i;
+      const m = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+      out[y * w + x] = Math.min(255, (255 * L[y * w + x]) / Math.max(1, m));
+    }
+  }
+  return out;
+}
+
+/** Pendenza delle righe di testo (tangente, fino a ~6°) su un'immagine bianco/nero: quella che rende più nette le righe. */
+export function skewOf(B, w, h) {
+  const pts = [], sx = 4, x0 = Math.round(w * 0.12), x1 = Math.round(w * 0.88);
+  for (let y = 1; y < h; y += 2) for (let x = x0; x < x1; x += sx) if (B[y * w + x] < 128) { pts.push(x - w / 2, y); }
+  if (pts.length < 400) return 0;
+  const score = t => {
+    const bins = new Float64Array((h >> 1) + 2); let s = 0;
+    for (let i = 0; i < pts.length; i += 2) { const y = Math.round((pts[i + 1] - pts[i] * t) / 2); if (y >= 0 && y < bins.length) bins[y] += 1; }
+    for (let i = 1; i < bins.length; i++) { const d = bins[i] - bins[i - 1]; s += d * d; }
+    return s;
+  };
+  let best = 0, bs = score(0) * 1.05; // a parità resta com'è
+  for (let k = -20; k <= 20; k++) { const t = k * 0.005, v = score(t); if (v > bs) { bs = v; best = t; } }
+  for (const d of [-0.0025, 0.0025]) { const v = score(best + d); if (best && v > bs) { bs = v; best += d; } }
+  return best;
+}
+/** Sposta ogni colonna in verticale per annullare la pendenza (bianco dove non c'è immagine). */
+export function shear(B, w, h, t) {
+  const out = new Uint8Array(w * h).fill(255);
+  for (let x = 0; x < w; x++) {
+    const dy = Math.round((x - w / 2) * t);
+    for (let y = Math.max(0, -dy); y < Math.min(h, h - dy); y++) out[y * w + x] = B[(y + dy) * w + x];
+  }
+  return out;
+}

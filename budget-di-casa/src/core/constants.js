@@ -79,6 +79,7 @@ export const LIVE_MONTHS = 6;
 export const SETTINGS_DOCS = {
   cycle: 'budget-cycle',
   ledger: 'ledger',
+  tripPrefix: 'trip-',
   profilePrefix: 'profile-',
   personPrefix: 'person-'
 };

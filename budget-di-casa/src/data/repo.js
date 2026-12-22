@@ -190,6 +190,11 @@ export function createRepo(db) {
     setCycleOverride(monthKey, date) {
       return setDoc(ref(COL.settings, SETTINGS_DOCS.cycle), { overrides: { [monthKey]: date === null ? deleteField() : date }, updatedAt: now() }, { merge: true });
     },
+    /* ---------------- Viaggi ed eventi: un documento settings/trip-<id> ciascuno ---------------- */
+    newTripId() { return doc(col(COL.settings)).id; },
+    /** Merge: cambia solo i campi passati (in `tx` solo le spese passate), così i due telefoni non si sovrascrivono. */
+    saveTrip(id, data) { return setDoc(ref(COL.settings, SETTINGS_DOCS.tripPrefix + id), Object.assign({}, data, { updatedAt: now() }), { merge: true }); },
+    deleteTrip(id) { const b = writeBatch(db); b.delete(ref(COL.settings, SETTINGS_DOCS.tripPrefix + id)); return b.commit(); },
     /**
      * "Chi sei?": associa questo account a una persona, una sola volta.
      * La transazione usa settings/person-<persona> come prenotazione, così due telefoni non possono

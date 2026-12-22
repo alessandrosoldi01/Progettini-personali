@@ -13,6 +13,7 @@ import { MAX_CENTS, CASH_CARD_ID } from '../core/constants.js';
 import { parsePage, mergeRows } from '../core/ocr-parse.js';
 import { ImportReview, composeNote } from '../core/import-review.js';
 import { createOcrEngine } from '../ocr/engine.js';
+import { CardStyle } from '../core/card-style.js';
 import { App } from '../app.js';
 import { Picker } from './entry.js';
 import { Editors } from './editors.js';
@@ -717,6 +718,7 @@ export const ImportView = {
     if (!S) return;
     ctx.actions.importTxs(drafts);
     Prefs.set({ importCards: Object.assign({}, Prefs.get().importCards, { [S.format || 'generic']: S.cardId }) });
+    CardStyle.hints = Prefs.get().importCards;
     App.sel = S.cardId;
     const n = drafts.length;
     Modal.close(dlg());

@@ -105,6 +105,7 @@ async function actions(p, shareLog) {
 async function rare(server, look, skin) {
   const o = {};
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'it-IT', timezoneId: 'Europe/Rome', colorScheme: 'dark', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  if (!look) await context.addInitScript(() => { if (!localStorage.getItem('bdc.prefs.v1')) localStorage.setItem('bdc.prefs.v1', JSON.stringify({ look: 'classica', lookV: 2 })); });
   if (look) await context.addInitScript(s => { if (!localStorage.getItem('bdc.prefs.v1')) localStorage.setItem('bdc.prefs.v1', JSON.stringify({ look: 'nuova', skin: s })); }, skin);
   const p = await context.newPage(); let mode = 'muto';
   await context.route(u => /google\.firestore/i.test(u.href), r => (mode === 'muto' ? new Promise(() => {}) : mode === 'rotto' ? r.abort() : r.continue()).catch(() => {}));

@@ -3,11 +3,13 @@
    fermare. Con "Riduci movimento" non avanza da sola. Non scrive nulla: ricorda solo sul telefono che è stata vista. */
 import { $, h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { Anim, Look, Modal } from '../ui/ui.js';
+import { Anim, Look, Modal, Toast } from '../ui/ui.js';
 import { Prefs } from '../ui/prefs.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { StoryData } from '../core/story.js';
+import { shareYear } from '../ui/share.js';
+import { ctx } from '../ctx.js';
 import { App } from '../app.js';
 
 const SLIDE_MS = 6000;
@@ -20,16 +22,23 @@ const line = (text, cls) => h('p', { class: 'st-t ' + (cls || '') }, text);
 const row = (ic, name, value) => h('li', null, h('span', { class: 'st-ic', 'data-ic': ic, 'aria-hidden': 'true' }, icon(ic, 22, 2)), h('span', { class: 'st-n' }, name), h('span', { class: 'st-v num' }, value));
 
 const DRAW = {
-  cover: d => [h('p', { class: 'st-k' }, 'Il nostro mese'), big(d.month), line(d.year + ', ' + d.period)],
+  cover: d => (d.whole ? [h('p', { class: 'st-k' }, 'Il nostro anno'), big(String(d.year)), line(d.period + '.'), d.open ? line('L’anno non è ancora finito: questo è il racconto fin qui.', 'st-m') : null] : [h('p', { class: 'st-k' }, 'Il nostro mese'), big(d.month), line(d.year + ', ' + d.period)]),
   total: d => {
     const t = Money.format(d.cents), el = big(t, 'story-total');
     delete Anim.shown.story;
     if (S.anim) Anim.money(el, 'story', d.cents, { fromZero: true });
+    if (d.whole) return [h('p', { class: 'st-k' }, 'Nel ' + d.year + ' abbiamo speso'), el, line(d.count === 1 ? 'in una sola spesa.' : 'in ' + d.count + ' spese.'), d.perMonth ? line('In media ' + Money.format(d.perMonth) + ' al mese.', 'st-m') : null];
     return [h('p', { class: 'st-k' }, 'A ' + d.month.toLowerCase() + ' abbiamo speso'), el,
       line(d.count === 1 ? 'in una sola spesa.' : 'in ' + d.count + ' spese.'),
       line('In media ' + Money.format(d.perDay) + ' al giorno.', 'st-m')];
   },
-  category: d => [h('p', { class: 'st-k' }, 'La categoria del mese'),
+  months: d => { const max = d.top.cents; return [h('p', { class: 'st-k' }, 'Il mese più ricco'), big(Dates.cap(d.top.name)), line(Money.format(d.top.cents) + '.'), d.low && d.low.m !== d.top.m ? line('Il più leggero: ' + d.low.name + ', ' + Money.format(d.low.cents) + '.', 'st-m') : null,
+    h('div', { class: 'st-year', role: 'img', 'aria-label': d.months.filter(m => m.cents).map(m => m.name + ' ' + Money.format(m.cents)).join(', ') }, d.months.map(m => h('span', { class: m.m === d.top.m ? 'on' : '' }, h('i', { style: { height: (m.cents ? Math.max(4, (m.cents / max) * 100) : 1.5).toFixed(1) + '%' } }), h('em', null, m.name[0].toUpperCase()))))]; },
+  trips: d => [h('p', { class: 'st-k' }, 'Insieme siamo stati'), big(d.trips[0].name.length > 14 ? 'In giro' : d.trips[0].name), d.trips.length === 1 && d.trips[0].name.length <= 14 ? line('Per ' + Money.format(d.trips[0].cents) + '.') : h('ul', { class: 'st-list' }, d.trips.map(t => row('plane', t.name, Money.format(t.cents)))), d.more ? line('e altri ' + d.more + '.', 'st-m') : null],
+  yend: d => [h('p', { class: 'st-k' }, 'Il nostro ' + d.year), big(d.open ? 'Fin qui' : 'Bravi noi'), line(d.open ? 'Il racconto si aggiorna da solo fino a fine anno.' : 'Un anno intero, insieme.'),
+    h('div', { class: 'st-end' }, h('button', { class: 'btn btn-xl btn-primary btn-block', type: 'button', id: 'story-share', onclick: e => shareYear(d.share, e.currentTarget) }, icon('share', 20, 2), 'Condividi l’immagine'), h('p', { class: 'st-m' }, 'Nell’immagine non ci sono importi in euro.'),
+      h('button', { class: 'btn btn-lg btn-block', type: 'button', id: 'story-done', onclick: () => Story.close() }, 'Torna all’app'))],
+  category: d => [h('p', { class: 'st-k' }, d.whole ? 'La categoria dell’anno' : 'La categoria del mese'),
     h('span', { class: 'st-hero', 'data-ic': d.icon, 'aria-hidden': 'true' }, icon(d.icon, 84, 1.6)),
     big(d.name), line(Money.format(d.cents) + ' (' + d.share + ' delle spese)'), d.quip ? line(d.quip, 'st-m') : null,
     d.next.length ? h('div', { class: 'st-next' }, h('p', { class: 'st-m' }, 'Subito dopo'), h('ul', { class: 'st-list' }, d.next.map(x => row(x.icon, x.name, Money.format(x.cents))))) : null],
@@ -77,14 +86,44 @@ export const Story = {
   },
   seen(m) { const k = Story.key(m); if ((Prefs.get().storySeen || '') < k) Prefs.set({ storySeen: k }); },
 
+  /** "Il nostro anno" in Insight: l'anno del mese scelto. */
+  yearButton(sel) {
+    const s = App.state, y = sel.y, today = App.today(), cy = App.cy();
+    const needs = !s.history && cy.range(y, 1).from < s.windowStart;
+    if (!StoryData.yearAvailable(s, y, today, cy) && !needs) return null;
+    const busy = Story.wait === y;
+    return h('button', { class: 'px px-year', type: 'button', id: 'year-open', 'data-fk': 'year-open', 'aria-busy': busy ? 'true' : null, onclick: e => Story.openYear(y, e.currentTarget) },
+      h('span', { class: 'px-yt' }, h('b', null, 'Il nostro anno'), h('span', null, busy ? 'Carico i mesi precedenti…' : cy.range(y, 12).to >= today ? 'Il ' + y + ' fin qui' : 'Il ' + y + ' in un minuto')), h('span', { class: 'px-yn', 'aria-hidden': 'true' }, String(y)), icon('play', 22, 2.2));
+  },
+  wait: null,
+  openYear(y, trigger) {
+    const s = App.state, cy = App.cy();
+    if (!s.history && cy.range(y, 1).from < s.windowStart) {
+      if (Story.wait) return;
+      Story.wait = y; ctx.store.loadHistory(); App.render({ keep: true });
+      const t0 = Date.now(), again = () => {
+        const n = App.state;
+        if (n.history && n.historyStatus !== 'loading') { Story.wait = null; App.render({ keep: true }); if (App.tab === 'insight' && !Modal.anyOpen()) Story.openYear(y, $('#year-open')); return; }
+        if (n.historyStatus === 'error' || Date.now() - t0 > 20000) { Story.wait = null; App.render({ keep: true }); Toast.error('Non riesco a caricare i mesi precedenti: riprova quando sei online.'); return; }
+        setTimeout(again, 200);
+      };
+      setTimeout(again, 200);
+      return;
+    }
+    const slides = StoryData.yearSlides(s, y, App.today(), cy);
+    if (!slides.length) { Toast.show('Nel ' + y + ' non ci sono ancora spese da raccontare.', { icon: 'info' }); return; }
+    Story.play(slides, 'Il nostro anno: ' + y, trigger, null);
+  },
   open(m, trigger) {
+    Story.play(StoryData.slides(App.state, m, App.today(), App.cy()), 'Il nostro mese: ' + App.cy().name(m.y, m.m), trigger, m);
+  },
+  play(slides, title, trigger, m) {
     if (!Look.isNew()) return;
-    const slides = StoryData.slides(App.state, m, App.today(), App.cy());
     if (!slides.length) return;
     S = { slides, i: 0, paused: Anim.reduced(), anim: !Anim.reduced(), hold: false, left: SLIDE_MS, t0: 0, timer: null };
     const d = dlg();
     d.replaceChildren(h('div', { class: 'full-in story' },
-      h('h2', { class: 'sr-only', id: 'story-title' }, 'Il nostro mese: ' + App.cy().name(m.y, m.m)),
+      h('h2', { class: 'sr-only', id: 'story-title' }, title),
       h('div', { class: 'st-segs', 'aria-hidden': 'true' }, slides.map(() => h('span', null, h('i')))),
       h('div', { class: 'st-top' },
         h('button', { class: 'st-btn', type: 'button', id: 'story-pause', onclick: () => Story.pause(!S.paused) }),
@@ -103,7 +142,7 @@ export const Story = {
       clearTimeout(S.timer); S = null;
       d.removeEventListener('keydown', key); document.removeEventListener('visibilitychange', vis);
       d.replaceChildren();
-      Story.seen(m);
+      if (m) Story.seen(m);
       if (App.tab === 'home') App.render({ keep: true });
     };
     Story.go(0);

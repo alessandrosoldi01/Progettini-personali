@@ -126,7 +126,7 @@ export function createActions({ repo, store, today, onError }) {
       return true;
     },
     updateCard(card, fields) {
-      const patch = Model.changed(card, fields, ['name', 'style', 'last4', 'initialCents', 'archived']);
+      const patch = Model.changed(Object.assign({}, card, { style: card.rawStyle }), fields, ['name', 'style', 'styleSet', 'last4', 'initialCents', 'archived']);
       if (!Object.keys(patch).length) return false;
       track(repo.updateCard(card.id, patch));
       return true;
@@ -214,6 +214,18 @@ export function createActions({ repo, store, today, onError }) {
       if (c.ok && c.changed) track(repo.setCycleOverride(cy.keyOf(y, m), c.value));
       return c;
     },
+    /* ---------------- Viaggi ed eventi (condivisi) ---------------- */
+    createTrip(f) { const id = repo.newTripId(); track(repo.saveTrip(id, { name: f.name, from: f.from, to: f.to, auto: f.auto, tx: {} })); return id; },
+    updateTrip(trip, f) {
+      const patch = Model.changed(trip, f, ['name', 'from', 'to', 'auto']);
+      if (!Object.keys(patch).length) return false;
+      track(repo.saveTrip(trip.id, patch));
+      return true;
+    },
+    /** marks: { idSpesa: true|false }, solo quelle cambiate. */
+    markTrip(trip, marks) { if (!Object.keys(marks).length) return false; track(repo.saveTrip(trip.id, { tx: marks })); return true; },
+    deleteTrip(trip) { track(repo.deleteTrip(trip.id)); },
+
     /** Associazione account -> persona: serve la rete (transazione), quindi qui si aspetta l'esito. */
     claimProfile(personId) {
       const p = repo.claimProfile(st().uid, personId);

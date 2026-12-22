@@ -14,7 +14,10 @@ import { PEOPLE, NBSP, MAX_INT_DIGITS, CASH_CARD_ID, CASH_CARD } from '../core/c
 import { App } from '../app.js';
 import { Editors } from './editors.js';
 import { Detail } from './detail.js';
+import { printReceipt } from '../ui/print.js';
 import { errorMessage } from '../data/actions.js';
+
+let receiptView = null; // lettura degli scontrini, caricata al primo uso
 
 const NOUN = { expense: 'spesa', income: 'ricarica', transfer: 'giroconto', withdrawal: 'prelievo' };
 const MASC = { transfer: true, withdrawal: true };
@@ -78,7 +81,7 @@ export const Entry = {
       h('button', { class: 'linkbtn', type: 'button', id: 'entry-cancel', onclick: () => Modal.close(d) }, 'Annulla'),
       h('h2', { id: 'entry-title', tabindex: '-1' }, title),
       st.editing ? h('button', { class: 'linkbtn danger end', type: 'button', id: 'entry-delete', onclick: () => Entry.remove() }, 'Elimina')
-        : h('span', { class: 'spacer', 'aria-hidden': 'true' })));
+        : st.mode === 'expense' ? Entry.receiptButton() : h('span', { class: 'spacer', 'aria-hidden': 'true' })));
     if (!st.editing) {
       top.append(h('div', { class: 'seg entry-type', role: 'group', 'aria-label': 'Tipo di movimento' },
         [['expense', 'Spesa'], ['income', 'Ricarica'], ['transfer', 'Giroconto'], ['withdrawal', 'Prelievo']].map(([m, l]) =>
@@ -130,6 +133,26 @@ export const Entry = {
     d.replaceChildren(inner);
     Entry.updateAmount();
     requestAnimationFrame(() => Entry.revealCat(null, false));
+  },
+  /** "Scontrino": foto o immagine -> importo, data, negozio e categoria proposti, da controllare. */
+  receiptButton() {
+    const input = h('input', { type: 'file', id: 'entry-receipt-file', class: 'imp-file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true', 'aria-label': 'Foto dello scontrino', onchange: () => {
+      const f = input.files && input.files[0]; input.value = '';
+      if (f) Entry.readReceipt(f);
+    } });
+    return h('span', { class: 'px rc-w' }, h('button', { class: 'linkbtn end', type: 'button', id: 'entry-receipt', 'aria-label': 'Leggi da uno scontrino', onclick: () => input.click() }, icon('scan', 18, 2), 'Scontrino'), input);
+  },
+  readReceipt(file) {
+    const st = Entry.st;
+    receiptView = receiptView || import('./receipt.js');
+    receiptView.then(m => m.ReceiptView.read(file, $('#entry-receipt'), r => {
+      if (Entry.st !== st || !$('#dlg-entry').open) return;
+      if (r.total) st.buffer = Money.bufferFrom(r.total);
+      if (r.date) st.date = r.date;
+      if (r.shop && !st.note.trim()) st.note = r.shop;
+      if (r.categoryId && !st.categoryId) st.categoryId = r.categoryId;
+      Entry.build();
+    }), () => { receiptView = null; Toast.error('Non riesco ad aprire la lettura: controlla la connessione e riprova.'); });
   },
   /** Colore della finestra nella grafica Nuova: categoria scelta, oppure tipo di movimento. */
   tint(el) {
@@ -307,6 +330,10 @@ export const Entry = {
     if (!st.editing && fc && !fc.archived && (fc.shared || fc.ownerUid === App.uid)) App.sel = fc.id;
     Modal.close($('#dlg-entry'));
     Toast.show(msg);
+    if (!st.editing && draft.type === 'expense') {
+      const c = Calc.category(s, draft.categoryId);
+      printReceipt({ title: draft.note || (c ? c.name : 'Spesa'), amount: Money.format(draft.amountCents), sub: (draft.note && c ? c.name + ', ' : '') + Calc.cardName(s, draft.cardId), date: Dates.long(draft.date), ic: c ? c.icon : 'tag' });
+    }
   },
   async remove() {
     const st = Entry.st, s = App.state, t = st.original; if (!t) return;

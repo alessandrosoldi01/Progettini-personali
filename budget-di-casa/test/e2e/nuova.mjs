@@ -18,13 +18,15 @@ try {
       const prev = await phone(old, u);
       for (const tab of ['home', 'insight']) {
         await prev.click('#nav-' + tab); await now.click('#nav-' + tab);
+        // novità volute della 1.5 (blocchi .px): si tolgono dal confronto
+        await now.evaluate(() => document.querySelectorAll('#main .px').forEach(e => e.remove()));
         // novità voluta (1.4.1): con una sola carta e i Contanti ora c'è anche "Riordina"
         if (tab === 'home' && !await prev.locator('#btn-reorder').count()) await now.evaluate(() => { const b = document.querySelector('#btn-reorder'); if (b) b.remove(); });
         const a = await shot(prev, 'classica-prima-' + who + '-' + tab, { fullPage: true }), b = await shot(now, 'classica-dopo-' + who + '-' + tab, { fullPage: true });
         assert.ok(a.equals(b), 'la Classica è cambiata: ' + who + ' ' + tab);
       }
       await prev.click('#nav-home'); await now.click('#nav-home');
-      await prev.click('#btn-add-expense'); await now.click('#btn-add-expense');
+      await prev.click('#btn-add-expense'); await now.click('#btn-add-expense'); await now.evaluate(() => { const e = document.querySelector('#dlg-entry .px'); const x = document.createElement('span'); x.className = 'spacer'; e.replaceWith(x); });
       assert.ok((await shot(prev, 'classica-prima-' + who + '-spesa')).equals(await shot(now, 'classica-dopo-' + who + '-spesa')), 'la Classica è cambiata: nuova spesa ' + who);
       await now.keyboard.press('Escape'); await prev.context().close();
     }
@@ -43,7 +45,7 @@ try {
     assert.equal(root.look, 'nuova'); assert.equal(root.skin, skin);
     const pick = async id => {
       if (skin === 'notte') await page.click('.pdot:nth-child(' + (id === 'conto' ? 1 : id === 'quot' ? 2 : 3) + ')');
-      else if (await page.locator('[data-fk="pick:' + id + '"]').count()) await page.click('[data-fk="pick:' + id + '"]');
+      else if (await page.locator('[data-fk="pick:' + id + '"]').count() && !await page.locator('.crow.on [data-fk="pick:' + id + '"]').count()) await page.click('[data-fk="pick:' + id + '"]');
       await page.waitForTimeout(600);
     };
     await pick('conto');

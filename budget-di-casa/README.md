@@ -100,6 +100,26 @@ In Impostazioni si sceglie "Classica" o "Nuova" e, per la Nuova, il tema: Wallet
 "Il nostro mese" (solo nella Nuova) racconta il mese finito: legge i dati e non li modifica.
 Esiti delle prove: `design/VERIFICA.md`.
 
+## Funzioni in più (1.5.0)
+
+Leggono i movimenti già salvati: calcoli di base, dati e regole di Firestore non cambiano.
+
+- **Potete spendere oggi** (Home): budget del mese meno spese e ricorrenti in arrivo, diviso i giorni che restano, meno le
+  spese di oggi. Tocco = spiegazione e previsione di fine mese (`src/core/plan.js`, `src/views/plus.js`).
+- **Insight**: una frase in cima (previsione, categoria sopra il solito), poi i grafici di sempre.
+- **Abbonamenti e bollette**: calendario del mese di budget e costo annuo delle ricorrenti.
+- **Viaggi ed eventi**: un documento `settings/trip-<id>` ciascuno (nome, date, spese aggiunte o tolte a mano). I movimenti
+  non vengono modificati; eliminare un viaggio non elimina spese.
+- **Scontrino** (Nuova spesa): foto letta sul telefono, mai salvata né inviata; propone importo, data e negozio. Due letture
+  a confronto: se non coincidono l'app chiede di controllare l'importo (`src/core/receipt.js`).
+- **Il nostro anno** (grafica Nuova): dodici mesi di budget e immagine da condividere, senza importi in euro.
+- **Carta a tutto schermo**, **scontrino che si stampa** dopo una spesa (non con "Riduci movimento"), **Crea la tua** carta
+  (materiale, colore, disegno: `src/core/card-style.js`, stile salvato come testo `x mt-… co-… di-…`).
+- **MPS e Buddybank da sole**: dal nome della carta, dagli screenshot già importati, o da "Conto corrente"/"quotidiana".
+  Lo stile scelto a mano (`styleSet: true`) vince sempre.
+- **Wallet predefinita**: alla prima apertura della 1.5 si passa a Wallet una volta sola; la Classica resta in Impostazioni.
+- **Icona nuova**: iOS non aggiorna quella già sulla schermata Home, va tolta e aggiunta di nuovo.
+
 ## Carte MPS e Buddybank, Contanti nel riordino
 
 Due stili di carta in più ("MPS" e "Buddybank"), disegni originali senza marchi: `src/styles/banche.css`.

@@ -4,6 +4,7 @@
 import { Calc } from './calc.js';
 import { Dates } from './dates.js';
 import { Money } from './money.js';
+import { Plan } from './plan.js';
 
 /** Battute solo per le categorie predefinite che hanno ancora il loro nome (mai su Salute). */
 const QUIPS = {
@@ -62,6 +63,30 @@ export const StoryData = {
       if (goals.length) out.push({ kind: 'goals', goals });
     }
     out.push({ kind: 'end', month });
+    return out;
+  },
+
+  /* ---------------- Il nostro anno: 12 mesi di budget (per l'anno in corso, fin qui) ---------------- */
+  yearAvailable(s, y, today, cy) {
+    const a = cy.range(y, 1).from, b = cy.range(y, 12).to;
+    return StoryData.txs(s).some(t => t.type === 'expense' && t.date >= a && t.date <= b);
+  },
+  yearSlides(s, y, today, cy) {
+    if (!StoryData.yearAvailable(s, y, today, cy)) return [];
+    const all = StoryData.txs(s), a = cy.range(y, 1).from, b = cy.range(y, 12).to;
+    const txs = all.filter(t => t.type === 'expense' && t.date >= a && t.date <= b);
+    const total = txs.reduce((n, t) => n + t.amountCents, 0), open = b >= today;
+    const months = Array.from({ length: 12 }, (_, i) => { const r = cy.range(y, i + 1); return { m: i + 1, name: cy.monthName(i + 1), cents: Calc.sumExpenses(txs, r.from, r.to), done: r.to < today }; });
+    const used = months.filter(m => m.cents > 0), closed = used.filter(m => m.done);
+    const first = used[0], last = used[used.length - 1];
+    const out = [{ kind: 'cover', year: y, open, period: first.m === last.m ? 'Solo ' + first.name + ', per ora' : 'Da ' + first.name + ' a ' + last.name, whole: true },
+      { kind: 'total', whole: true, year: y, cents: total, count: txs.length, perMonth: used.length > 1 ? Math.round(total / used.length) : null }];
+    if (used.length > 1) out.push({ kind: 'months', months, top: used.reduce((p, m) => (m.cents > p.cents ? m : p)), low: closed.length > 1 ? closed.reduce((p, m) => (m.cents < p.cents ? m : p)) : null });
+    const cats = Calc.byCategory(s, txs, a, b).filter(c => c.cents > 0);
+    if (cats.length) out.push({ kind: 'category', whole: true, name: cats[0].name, icon: cats[0].icon, cents: cats[0].cents, share: Money.pct((cats[0].cents * 100) / total, 0), quip: null, next: cats.slice(1, 4).map(c => ({ name: c.name, icon: c.icon, cents: c.cents })) });
+    const trips = (s.trips || []).filter(t => t.to >= a && t.from <= b && t.from <= today).map(t => ({ name: t.name, cents: Plan.trip(s, t, today).total })).filter(t => t.cents > 0).sort((p, q) => q.cents - p.cents);
+    if (trips.length) out.push({ kind: 'trips', trips: trips.slice(0, 5), more: Math.max(0, trips.length - 5) });
+    out.push({ kind: 'yend', year: y, open, share: { year: y, count: txs.length, months: months.map(m => m.cents), cats: cats.slice(0, 3).map(c => ({ name: c.name, pct: Money.pct((c.cents * 100) / total, 0) })) } });
     return out;
   }
 };

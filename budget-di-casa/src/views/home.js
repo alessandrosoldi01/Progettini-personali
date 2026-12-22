@@ -13,6 +13,7 @@ import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
 import { Story } from './story.js';
+import { Plus } from './plus.js';
 
 let importView = null; // modulo dell'importazione da screenshot, caricato al primo uso
 
@@ -55,6 +56,7 @@ export const Home = {
       h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', neu ? 22 : 18), neu ? h('span', null, 'Importa', h('span', { class: 'sr-only' }, ' da screenshot')) : 'Importa da screenshot'),
       h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', neu ? 22 : 18), neu ? h('span', null, 'Gestisci', h('span', { class: 'sr-only' }, ' carte')) : 'Gestisci carte'),
       cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
+    view.append(Plus.todayCard());
     if (neu) { const st = Story.homeCard(); if (st) view.append(st); }
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
@@ -106,7 +108,7 @@ export const Home = {
     const on = c.id === App.sel, s = App.state, other = Calc.otherPerson(s.me);
     const neg = c.shared && Calc.cardBalance(c, s.transactions, s.preSums) < 0;
     return h('div', { class: 'crow' + (on ? ' on' : ''), 'data-card': c.id },
-      h('button', { class: 'crow-b', type: 'button', 'aria-pressed': String(on), 'data-fk': 'pick:' + c.id, onclick: () => Home.pick(c.id) },
+      h('button', { class: 'crow-b', type: 'button', 'aria-pressed': String(on), 'data-fk': 'pick:' + c.id, onclick: e => (c.id === App.sel ? Plus.openCard(c, e.currentTarget, null) : Home.pick(c.id)) },
         h('span', { class: 'cdot cs-' + c.style, 'aria-hidden': 'true' }),
         h('span', { class: 'crow-t' }, h('span', { class: 'wcard-name' }, c.name),
           neg ? h('span', { class: 'crow-s neg', id: 'cash-neg' }, 'Spesi più contanti di quelli prelevati: controlla i movimenti')
@@ -138,8 +140,12 @@ export const Home = {
       h('div', { class: 'wcard cs-' + c.style },
         h('div', { class: 'wcard-top' }, h('span', { class: 'wcard-name' }, c.name),
           c.last4 ? h('span', { class: 'wcard-l4' }, h('span', { 'aria-hidden': 'true' }, '•••• '), h('span', { class: 'sr-only' }, 'termina con '), c.last4) : null),
-        h('div', null, h('div', { class: 'wcard-lbl' }, 'Saldo disponibile'), balEl),
+        h('div', null, h('div', { class: 'wcard-lbl' }, 'Saldo disponibile'), balEl), Home.opener(c),
         h('button', { class: 'wcard-edit', type: 'button', 'aria-label': 'Modifica carta ' + c.name, 'data-fk': 'edit-card:' + c.id, onclick: e => Editors.card(c, e.currentTarget) }, icon('pencil', 18, 2))));
+  },
+  /** Tocco sulla carta: si apre a tutto schermo con i suoi movimenti (la matita resta sopra e modifica). */
+  opener(c) {
+    return h('button', { class: 'wcard-open', type: 'button', 'data-fk': 'open-card:' + c.id, 'aria-label': 'Apri ' + c.name + ' e i suoi movimenti', onclick: e => Plus.openCard(c, e.currentTarget, e.currentTarget.closest('.wcard')) });
   },
   /** Contanti di casa: carta condivisa, senza titolare né modifica; avviso se il saldo è negativo. */
   cashSlide(c, i, n, bal, balEl) {
@@ -151,7 +157,7 @@ export const Home = {
         h('div', { class: 'wcard-top' }, h('span', { class: 'wcard-name' }, c.name),
           h('span', { class: 'wcard-tag' }, icon('wallet', 14, 2.2), 'Di casa')),
         h('div', null, h('div', { class: 'wcard-lbl' }, neg ? 'Saldo negativo' : 'Contanti disponibili · con ' + (other ? other.name : 'l’altra persona')), balEl,
-          neg ? h('div', { class: 'wcard-warn', id: 'cash-neg', role: 'note' }, icon('alert', 14, 2.4), 'Spesi più contanti di quelli prelevati: controlla i movimenti') : null)));
+          neg ? h('div', { class: 'wcard-warn', id: 'cash-neg', role: 'note' }, icon('alert', 14, 2.4), 'Spesi più contanti di quelli prelevati: controlla i movimenti') : null), Home.opener(c)));
   },
   step(wallet) {
     const a = wallet.children[0], b = wallet.children[1];

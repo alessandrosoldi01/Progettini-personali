@@ -9,7 +9,7 @@ import { STARTUP_DEVICES, startupFile } from './devices.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'public', 'icons');
-const BG = '#0B0D1A';
+const BG = '#17233F';
 
 const svg = await fs.readFile(path.join(root, 'assets', 'icon.svg'), 'utf8');
 const dataUrl = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
