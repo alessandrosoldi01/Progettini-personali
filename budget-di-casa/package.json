@@ -14,6 +14,7 @@
     "test:rules": "node scripts/with-emulators.mjs \"node --test test/rules/rules.test.mjs\"",
     "test:e2e": "node scripts/with-emulators.mjs \"node test/e2e/run.mjs\"",
     "test:nuova": "node scripts/with-emulators.mjs \"node test/e2e/nuova.mjs && node test/e2e/nuova-spesa.mjs && node test/e2e/nuova-insight.mjs && node test/e2e/nuova-impostazioni.mjs && node test/e2e/nuova-finestre.mjs && node test/e2e/nuova-accesso.mjs && node test/e2e/nuova-mese.mjs\"",
+    "test:finale": "node scripts/with-emulators.mjs \"node test/e2e/nuova-finale.mjs\"",
     "test:all": "npm test && npm run build && node scripts/with-emulators.mjs \"node --test test/rules/rules.test.mjs && node test/e2e/run.mjs\"",
     "serve": "node scripts/serve.mjs",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-budget-di-casa"

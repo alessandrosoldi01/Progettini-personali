@@ -55,7 +55,7 @@ try {
     }
     await page.click('#story-again'); assert.equal(await kind(page), 'cover');
     await page.click('#story-close'); await page.waitForSelector('#dlg-story[open]', { state: 'detached' });
-    assert.equal(await page.locator('#story-card').count(), 0, 'dopo averlo visto l’invito sparisce');
+    await page.waitForFunction(() => !document.querySelector('#story-card'), null, { timeout: 3000 }) /* dopo averlo visto l’invito sparisce */;
     // rivedere da Insight; mese in corso e mese vuoto senza pulsante
     await page.click('#nav-insight'); assert.equal(await page.locator('#story-replay').count(), 0, 'mese in corso');
     await page.click('#mn-prev'); await page.waitForSelector('#story-replay'); await shot(page, 'm-' + skin + '-insight');

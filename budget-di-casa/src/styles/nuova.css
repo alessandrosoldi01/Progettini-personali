@@ -808,7 +808,8 @@ html[data-skin="notte"] #dlg-import{
   .sheet-hdr h2{font-size:16px}
   .imp-tips{margin-top:20px;padding:6px 20px;border-radius:var(--rad);background:var(--row)}
   .imp-hero:not(.warn){background:#8F7BFF;color:#000000;margin-left:8px}
-  .imp-hero{border-radius:30px}
+  .imp-hero{border-radius:30px;margin-left:8px}
+  .imp-err .imp-h{margin-left:8px;margin-right:8px}
   .imp-lead,.imp-first,.imp-sum,.imp-cardrow{margin-left:8px;margin-right:8px}
   .imp-list{gap:8px}
   .imp-row{padding:8px 16px 14px 6px;border:0;border-radius:24px}
