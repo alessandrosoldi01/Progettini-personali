@@ -6,12 +6,31 @@ import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
 import { Prefs } from './prefs.js';
 
+/* ---------------- Grafica: Classica o Nuova (scelta su questo telefono). La logica è la stessa per tutte e due ---------------- */
+export const SKINS = [['wallet', 'Wallet'], ['minimal', 'Minimal'], ['notte', 'Notte'], ['auto', 'Automatico']];
+export const Look = {
+  isNew() { return Prefs.get().look === 'nuova'; },
+  /** Tema della grafica Nuova da mostrare adesso; Automatico segue l'iPhone (chiaro = Minimal, scuro = Notte). */
+  skin() {
+    const s = Prefs.get().skin;
+    if (s !== 'auto') return s;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'notte' : 'minimal';
+  }
+};
+
 /* ---------------- Tema: segue la persona (Aurora per Alessandro, Orchidea per Giulia) ---------------- */
 export const Theme = {
   apply(personId) {
     const root = document.documentElement;
     root.dataset.theme = personId === 'giu' ? 'orchidea' : 'aurora';
-    root.dataset.mode = Prefs.get().mode === 'light' ? 'light' : 'dark';
+    if (Look.isNew()) {
+      root.dataset.look = 'nuova';
+      root.dataset.skin = Look.skin();
+      root.dataset.mode = root.dataset.skin === 'minimal' ? 'light' : 'dark';
+    } else {
+      delete root.dataset.look; delete root.dataset.skin;
+      root.dataset.mode = Prefs.get().mode === 'light' ? 'light' : 'dark';
+    }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg-solid').trim() || '#0B0D1A');
   }
@@ -114,14 +133,19 @@ export const Anim = {
     const from = has ? Anim.shown[key] : (o.fromZero ? 0 : cents);
     Anim.shown[key] = cents;
     const fmt = v => Money.format(v, o);
-    if (from === cents || Anim.reduced()) { el.textContent = fmt(cents); return; }
-    el.textContent = fmt(from);
+    // splitEur: il simbolo € sta in un elemento a parte (stesso testo, per dargli uno stile diverso)
+    const put = v => {
+      const t = fmt(v);
+      if (o.splitEur && t.endsWith('€')) el.replaceChildren(t.slice(0, -1), h('span', { class: 'cur' }, '€')); else el.textContent = t;
+    };
+    if (from === cents || Anim.reduced()) { put(cents); return; }
+    put(from);
     const t0 = performance.now(), dur = 800;
     const step = now => {
       if (!el.isConnected) return;
       const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
-      el.textContent = fmt(Math.round(from + (cents - from) * e));
-      if (p < 1) requestAnimationFrame(step); else el.textContent = fmt(cents);
+      put(Math.round(from + (cents - from) * e));
+      if (p < 1) requestAnimationFrame(step); else put(cents);
     };
     requestAnimationFrame(step);
   },

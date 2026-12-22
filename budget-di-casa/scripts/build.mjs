@@ -63,7 +63,7 @@ await fs.mkdir(out, { recursive: true });
 
 const result = await build({
   absWorkingDir: root,
-  entryPoints: { app: 'src/main.js', style: 'src/styles/app.css' },
+  entryPoints: { app: 'src/main.js', style: 'src/styles/index.css' },
   bundle: true,
   format: 'esm',
   target: ['es2020', 'safari15', 'chrome100', 'firefox100'],
@@ -76,6 +76,8 @@ const result = await build({
   splitting: true,
   outdir: out,
   metafile: true,
+  loader: { '.woff2': 'file' },
+  assetNames: '[name].[hash]',
   define: { __APP_VERSION__: JSON.stringify(version), __OCR_BASE__: JSON.stringify(ocrDir) },
   logLevel: 'warning'
 });
@@ -96,7 +98,7 @@ const visit = f => {
   for (const imp of (metaOut[key] && metaOut[key].imports) || []) if (imp.kind === 'import-statement' && !imp.external) visit(rel(imp.path));
 };
 visit(js);
-const lazy = outputs.filter(f => f.endsWith('.js') && !startup.has(f)).sort();
+const lazy = outputs.filter(f => (f.endsWith('.js') && !startup.has(f)) || f.endsWith('.woff2')).sort(); // caratteri: solo per chi usa quel tema
 const startupJs = Array.from(startup).filter(f => f !== js).sort();
 
 // lettore di testo (OCR)

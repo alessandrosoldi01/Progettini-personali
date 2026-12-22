@@ -4,7 +4,7 @@
 import { ctx } from '../ctx.js';
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { Theme, Toast } from '../ui/ui.js';
+import { Theme, Look, SKINS, Toast } from '../ui/ui.js';
 import { Prefs } from '../ui/prefs.js';
 import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
@@ -31,7 +31,7 @@ export const Settings = {
     view.append(group('sec-profile', 'Profilo', h('div', { class: 'glist' },
       item({}, h('span', { class: 'avatar sm', 'aria-hidden': 'true' }, person.initial),
         h('span', { class: 'gl' }, h('span', { class: 'gt' }, 'Accesso come ' + person.name),
-          h('span', { class: 'gs' }, 'Tema ' + person.themeName + ' · dati condivisi con ' + other.name))),
+          h('span', { class: 'gs' }, (Look.isNew() ? 'Grafica Nuova' : 'Tema ' + person.themeName) + ' · dati condivisi con ' + other.name))),
       item({ cls: 'accent', onclick: () => App.logout({ confirm: true }), attrs: { id: 'btn-logout' } }, icon('logout', 20, 2), h('span', { class: 'gl' }, 'Cambia utente / Esci')))));
 
     // aspetto (preferenza di questo telefono)
@@ -42,7 +42,20 @@ export const Settings = {
         Theme.apply(me);
         document.querySelectorAll('[data-modebtn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.modebtn === m)));
       } }, icon(ic, 18, 2), l);
+    // grafica: Classica o Nuova, e tema della Nuova. Cambia solo l'aspetto, i dati restano gli stessi
+    const pref = Prefs.get(), neu = Look.isNew();
+    const setLook = patch => { Prefs.set(patch); Theme.apply(me); App.render({ keep: true }); };
+    const lookBtn = (v, l) => h('button', { type: 'button', 'aria-pressed': String(pref.look === v), 'data-lookbtn': v, 'data-fk': 'look:' + v, onclick: () => setLook({ look: v }) }, l);
+    const skinBtn = ([v, l]) => h('button', { class: 'skin', type: 'button', 'aria-pressed': String(pref.skin === v), 'data-skinbtn': v, 'data-fk': 'skin:' + v, onclick: () => setLook({ skin: v }) },
+      h('span', { class: 'skin-p sp-' + v, 'aria-hidden': 'true' }, (v === 'auto' ? ['minimal', 'notte'] : [v]).map(k => h('span', { class: 'sp sp-' + k + '-in' }, ['a', 'b', 'c', 'd', 'e'].map(x => h('span', { class: 'sp-' + x })))) ),
+      h('span', { class: 'skin-l' }, l));
     view.append(group('sec-look', 'Aspetto', h('div', { class: 'glist' },
+      h('div', { class: 'seg-wrap' }, h('div', { class: 'seg-l', id: 'look-l' }, 'Grafica su questo telefono'),
+        h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'look-l' }, lookBtn('classica', 'Classica'), lookBtn('nuova', 'Nuova'))),
+      neu ? h('div', { class: 'seg-wrap' }, h('div', { class: 'seg-l', id: 'skin-l' }, 'Tema'),
+        h('div', { class: 'skins', role: 'group', 'aria-labelledby': 'skin-l' }, SKINS.map(skinBtn)),
+        h('p', { class: 'hint skin-h' }, 'Automatico segue l’iPhone: Minimal quando è chiaro, Notte quando è scuro.')) : null,
+      neu ? null :
       h('div', { class: 'seg-wrap' }, h('div', { class: 'seg-l', id: 'mode-l' }, 'Tema su questo telefono'),
         h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'mode-l' }, modeBtn('dark', 'Scuro', 'moon'), modeBtn('light', 'Chiaro', 'sun'))))));
 

@@ -1,4 +1,5 @@
-/* Preferenze di QUESTO telefono (non condivise): tema chiaro/scuro, onboarding rimandato,
+/* Preferenze di QUESTO telefono (non condivise): grafica (Classica o Nuova) e suo tema, tema chiaro/scuro
+   della Classica, onboarding rimandato,
    carta scelta l'ultima volta per ogni formato di screenshot importato. */
 const KEY = 'bdc.prefs.v1';
 let cache = null;
@@ -17,6 +18,9 @@ export const Prefs = {
     try { const s = storage(); p = JSON.parse((s && s.getItem(KEY)) || '{}') || {}; } catch (e) { p = {}; }
     cache = {
       mode: p.mode === 'light' ? 'light' : 'dark',
+      // grafica: 'classica' (predefinita) o 'nuova' con il suo tema; chi non sceglie resta com'era
+      look: p.look === 'nuova' ? 'nuova' : 'classica',
+      skin: ['wallet', 'minimal', 'notte', 'auto'].includes(p.skin) ? p.skin : 'wallet',
       onboardingLater: p.onboardingLater && typeof p.onboardingLater === 'object' ? p.onboardingLater : {},
       // ultima persona che ha usato l'app su questo telefono: serve solo a colorare l'avvio con il suo tema
       lastPerson: p.lastPerson === 'ale' || p.lastPerson === 'giu' ? p.lastPerson : null,

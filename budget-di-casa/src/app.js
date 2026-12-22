@@ -6,7 +6,7 @@ import { terminate, clearIndexedDbPersistence } from 'firebase/firestore';
 import { ctx } from './ctx.js';
 import { $, h } from './ui/dom.js';
 import { icon } from './ui/icons.js';
-import { Theme, Toast, Modal, Dialog, Anim } from './ui/ui.js';
+import { Theme, Look, Toast, Modal, Dialog, Anim } from './ui/ui.js';
 import { Prefs } from './ui/prefs.js';
 import { Splash } from './ui/splash.js';
 import { SyncBar } from './ui/syncbar.js';
@@ -57,6 +57,13 @@ export const App = {
     document.addEventListener('pointercancel', up, { capture: true, passive: true });
     document.addEventListener('scroll', () => { App.lastScroll = Date.now(); }, { capture: true, passive: true });
     $('#main').addEventListener('focusout', () => { if (App.refreshTimer === null && App.pendingRefresh) App.queueRefresh(); });
+    // tema Automatico della grafica Nuova: segue l'iPhone quando passa da chiaro a scuro
+    const dark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    if (dark) dark.addEventListener('change', () => {
+      if (!Look.isNew() || Prefs.get().skin !== 'auto') return;
+      Theme.apply(document.documentElement.dataset.theme === 'orchidea' ? 'giu' : 'ale');
+      if (App.screen === 'main') App.queueRefresh();
+    });
     App.day = App.today();
     setInterval(App.tick, 30000);
   },

@@ -2,7 +2,7 @@
 import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { Anim, Toast, TxView } from '../ui/ui.js';
+import { Anim, Look, Toast, TxView } from '../ui/ui.js';
 import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
@@ -21,16 +21,54 @@ export const Home = {
     const cards = Calc.walletCards(s);
     if (!cards.some(c => c.id === App.sel)) App.sel = cards.length ? cards[0].id : null;
     const view = h('div', { class: 'view view-home' });
-    view.append(h('header', { class: 'hdr' },
+    // grafica Nuova: stessi pulsanti e stessi dati, disposti in un altro modo (stili in nuova.css)
+    const neu = Look.isNew(), skin = neu ? Look.skin() : null;
+    if (neu) {
+      view.append(h('header', { class: 'hdr' },
+        h('div', { class: 'hdr-l' }, h('h1', { class: 'hello', tabindex: '-1' }, 'Ciao, ' + person.name), SyncBar.el()),
+        Home.avatar(person)));
+    } else {
+      view.append(h('header', { class: 'hdr' },
       h('div', null, h('div', { class: 'hello' }, 'Ciao, ' + person.name), h('h1', { class: 'h1', tabindex: '-1' }, 'Le tue carte')),
-      h('button', { class: 'avatar', type: 'button', id: 'home-avatar', 'aria-label': 'Profilo di ' + person.name + ': apri le impostazioni', onclick: () => App.setTab('settings') }, person.initial)));
-    view.append(SyncBar.el());
+        Home.avatar(person)));
+      view.append(SyncBar.el());
+    }
     const tot = h('strong', { class: 'num', id: 'home-total' });
-    Anim.money(tot, 'ptotal:' + me, Calc.personTotal(s, me), { fromZero: App.animateCards });
+    Anim.money(tot, 'ptotal:' + me, Calc.personTotal(s, me), { fromZero: App.animateCards, splitEur: skin === 'minimal' });
+    if (neu && Money.format(Calc.personTotal(s, me)).length > 10) tot.classList.add('long');
     view.append(h('p', { class: 'ptotal' }, h('span', null, 'Totale personale'), tot,
       h('span', null, '· ' + own.length + (own.length === 1 ? ' carta' : ' carte'))));
     const note = balanceNote(s); if (note) view.append(note);
-    // wallet
+    if (skin === 'wallet' || skin === 'minimal') {
+      view.append(h('div', { class: 'cards-' + skin + (App.animateCards ? ' anim-in' : ''), id: 'home-cards', role: 'group', 'aria-label': 'Le tue carte' }, Home.cardStack(skin)));
+    } else view.append(Home.carousel(cards));
+    // azioni
+    const sel = () => App.sel;
+    view.append(h('div', { class: 'actions' },
+      h('button', { class: 'btn btn-lg btn-primary f15', type: 'button', id: 'btn-add-expense', 'data-fk': 'add-expense', onclick: e => Entry.open({ mode: 'expense', cardId: sel(), trigger: e.currentTarget }) }, icon('plus', 18, 2.4), 'Aggiungi spesa'),
+      h('button', { class: 'btn btn-lg f1', type: 'button', id: 'btn-add-income', 'data-fk': 'add-income', onclick: e => Entry.open({ mode: 'income', cardId: sel(), trigger: e.currentTarget }) }, 'Ricarica')));
+    view.append(h('div', { class: 'pills' },
+      h('button', { class: 'pill', type: 'button', id: 'btn-transfer', 'data-fk': 'transfer', onclick: e => Entry.open({ mode: 'transfer', fromId: sel(), trigger: e.currentTarget }) }, icon('swap', neu ? 22 : 18), 'Giroconto'),
+      own.length ? h('button', { class: 'pill', type: 'button', id: 'btn-withdraw', 'data-fk': 'withdraw', onclick: e => Entry.open({ mode: 'withdrawal', fromId: sel(), trigger: e.currentTarget }) }, icon('wallet', neu ? 22 : 18), 'Prelievo') : null,
+      h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', neu ? 22 : 18), neu ? h('span', null, 'Importa', h('span', { class: 'sr-only' }, ' da screenshot')) : 'Importa da screenshot'),
+      h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', neu ? 22 : 18), neu ? h('span', null, 'Gestisci', h('span', { class: 'sr-only' }, ' carte')) : 'Gestisci carte'),
+      own.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
+    // ricorrenti da confermare (solo quelle sulle proprie carte)
+    for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
+    // movimenti della carta selezionata
+    const box = neu ? h('div', { class: 'paper' }) : view;
+    if (neu) view.append(box);
+    box.append(h('div', { class: 'sec' },
+      h('h2', { id: 'home-txs-title', tabindex: '-1' }, 'Ultimi movimenti', h('span', { class: 'h2s', id: 'home-txs-sub' })),
+      h('button', { class: 'linkbtn sm', type: 'button', id: 'home-see-all', onclick: () => Home.seeAll() }, 'Vedi tutti')));
+    box.append(h('div', { class: 'list', id: 'home-txs' }));
+    return view;
+  },
+  avatar(person) {
+    return h('button', { class: 'avatar', type: 'button', id: 'home-avatar', 'aria-label': 'Profilo di ' + person.name + ': apri le impostazioni', onclick: () => App.setTab('settings') }, person.initial);
+  },
+  /** Carosello delle carte (grafica Classica e tema Notte). */
+  carousel(cards) {
     const wallet = h('div', { class: 'wallet', id: 'wallet', role: 'region', 'aria-roledescription': 'carosello', 'aria-label': 'Le tue carte: scorri per cambiare carta' });
     cards.forEach((c, i) => wallet.append(Home.slide(c, i, cards.length)));
     wallet.append(h('div', { class: 'slide', role: 'group', 'aria-label': 'Nuova carta' },
@@ -40,26 +78,48 @@ export const Home = {
     for (let i = 0; i <= cards.length; i++) {
       pager.append(h('button', { class: 'pdot', type: 'button', 'data-fk': 'pdot:' + i, 'aria-label': i < cards.length ? 'Mostra ' + cards[i].name : 'Mostra Aggiungi carta', onclick: () => Home.goTo(i) }, h('span')));
     }
-    view.append(h('div', { class: App.animateCards ? 'anim-in' : '' }, wallet, pager));
-    // azioni
-    const sel = () => App.sel;
-    view.append(h('div', { class: 'actions' },
-      h('button', { class: 'btn btn-lg btn-primary f15', type: 'button', id: 'btn-add-expense', 'data-fk': 'add-expense', onclick: e => Entry.open({ mode: 'expense', cardId: sel(), trigger: e.currentTarget }) }, icon('plus', 18, 2.4), 'Aggiungi spesa'),
-      h('button', { class: 'btn btn-lg f1', type: 'button', id: 'btn-add-income', 'data-fk': 'add-income', onclick: e => Entry.open({ mode: 'income', cardId: sel(), trigger: e.currentTarget }) }, 'Ricarica')));
-    view.append(h('div', { class: 'pills' },
-      h('button', { class: 'pill', type: 'button', id: 'btn-transfer', 'data-fk': 'transfer', onclick: e => Entry.open({ mode: 'transfer', fromId: sel(), trigger: e.currentTarget }) }, icon('swap', 18), 'Giroconto'),
-      own.length ? h('button', { class: 'pill', type: 'button', id: 'btn-withdraw', 'data-fk': 'withdraw', onclick: e => Entry.open({ mode: 'withdrawal', fromId: sel(), trigger: e.currentTarget }) }, icon('wallet', 18), 'Prelievo') : null,
-      h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', 18), 'Importa da screenshot'),
-      h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', 18), 'Gestisci carte'),
-      own.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', 18), 'Riordina') : null));
-    // ricorrenti da confermare (solo quelle sulle proprie carte)
-    for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
-    // movimenti della carta selezionata
-    view.append(h('div', { class: 'sec' },
-      h('h2', { id: 'home-txs-title', tabindex: '-1' }, 'Ultimi movimenti', h('span', { class: 'h2s', id: 'home-txs-sub' })),
-      h('button', { class: 'linkbtn sm', type: 'button', id: 'home-see-all', onclick: () => Home.seeAll() }, 'Vedi tutti')));
-    view.append(h('div', { class: 'list', id: 'home-txs' }));
-    return view;
+    return h('div', { class: App.animateCards ? 'anim-in' : '' }, wallet, pager);
+  },
+  /* ---------------- Carte nei temi Wallet e Minimal: tutte visibili, un tocco sceglie ---------------- */
+  cardStack(skin) {
+    const s = App.state, cards = Calc.walletCards(s);
+    const add = (cls, label, sz) => h('button', { class: cls, type: 'button', id: 'home-add-card', 'data-fk': 'add-card', 'aria-label': 'Aggiungi carta', onclick: e => Editors.card(null, e.currentTarget) }, icon('plus', sz, 2.3), label);
+    if (skin === 'minimal') return [...cards.map(c => Home.cardRow(c)), add('crow-add', 'Aggiungi carta', 18)];
+    if (!cards.length) return [add('wadd', 'Aggiungi carta', 26)];
+    const front = cards.find(c => c.id === App.sel) || cards[0], i = cards.indexOf(front);
+    const slide = Home.slide(front, i, cards.length);
+    slide.setAttribute('tabindex', '-1');
+    slide.dataset.fk = 'front';
+    if (!front.shared) slide.querySelector('.wcard-top').after(h('span', { class: 'wchip', 'aria-hidden': 'true' }));
+    return [add('wadd-s', 'Carta', 18),
+      h('div', { class: 'stack' }, cards.filter(c => c !== front).map(c => h('button', {
+        class: 'peek ' + (c.shared ? 'wcash ' : '') + 'cs-' + c.style, type: 'button', 'data-card': c.id, 'data-fk': 'pick:' + c.id, 'aria-label': 'Mostra ' + c.name + ', saldo ' + Home.balance(c), onclick: () => Home.pick(c.id)
+      }, h('span', { class: 'wcard-name' }, c.name), h('span', { class: 'num' }, Home.balance(c)))), slide)];
+  },
+  balance(c) { return Money.format(Calc.cardBalance(c, App.state.transactions, App.state.preSums)); },
+  cardRow(c) {
+    const on = c.id === App.sel, s = App.state, other = Calc.otherPerson(s.me);
+    const neg = c.shared && Calc.cardBalance(c, s.transactions, s.preSums) < 0;
+    return h('div', { class: 'crow' + (on ? ' on' : ''), 'data-card': c.id },
+      h('button', { class: 'crow-b', type: 'button', 'aria-pressed': String(on), 'data-fk': 'pick:' + c.id, onclick: () => Home.pick(c.id) },
+        h('span', { class: 'cdot cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'crow-t' }, h('span', { class: 'wcard-name' }, c.name),
+          neg ? h('span', { class: 'crow-s neg', id: 'cash-neg' }, 'Spesi più contanti di quelli prelevati: controlla i movimenti')
+            : c.shared || c.last4 ? h('span', { class: 'crow-s' }, c.shared ? 'Di casa, con ' + (other ? other.name : 'l’altra persona') : '•••• ' + c.last4) : null),
+        h('span', { class: 'num crow-a' }, Home.balance(c))),
+      on && !c.shared ? h('button', { class: 'crow-e', type: 'button', 'aria-label': 'Modifica carta ' + c.name, 'data-fk': 'edit-card:' + c.id, onclick: e => Editors.card(c, e.currentTarget) }, icon('pencil', 18, 2)) : null);
+  },
+  /** Sceglie la carta (come scorrere il carosello): cambiano la carta in evidenza e i suoi movimenti. */
+  pick(id) {
+    const box = $('#home-cards'); if (!box || id === App.sel) return;
+    const skin = Look.skin();
+    App.sel = id;
+    box.classList.remove('anim-in');
+    box.classList.add('picked');
+    box.replaceChildren(...Home.cardStack(skin));
+    const el = box.querySelector(skin === 'minimal' ? '[data-fk="pick:' + CSS.escape(id) + '"]' : '.slide');
+    if (el) el.focus({ preventScroll: true });
+    Home.renderTxs();
   },
   slide(c, i, n) {
     const s = App.state;
@@ -93,7 +153,8 @@ export const Home = {
     return a && b ? b.offsetLeft - a.offsetLeft : wallet.clientWidth || 1;
   },
   mounted() {
-    const wallet = $('#wallet'); if (!wallet) return;
+    const wallet = $('#wallet');
+    if (!wallet) { Home.renderTxs(); return; }
     const cards = Calc.walletCards(App.state);
     const idx = Math.max(0, cards.findIndex(c => c.id === App.sel));
     wallet.scrollLeft = idx * Home.step(wallet);
@@ -137,7 +198,7 @@ export const Home = {
       const v = TxView.describe(s, t, today, { cardId: cid });
       const ro = !Calc.canEditTx(t, App.uid);
       return h('button', { class: 'txrow', type: 'button', 'data-fk': 'tx:' + t.id, 'data-tx': t.id, onclick: e => Entry.open({ tx: t, trigger: e.currentTarget }) },
-        h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'aria-hidden': 'true' }, icon(v.icon, 20)),
+        h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'data-ic': v.icon, 'aria-hidden': 'true' }, icon(v.icon, 20)),
         h('span', { class: 'txmain' }, h('span', { class: 'txt' }, v.title),
           h('span', { class: 'txs' }, v.sub + (ro ? ' · di' + NBSP + Calc.personName(Calc.txAuthor(s, t)) : ''))),
         h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount));
