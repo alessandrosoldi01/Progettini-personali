@@ -6,10 +6,10 @@
    - Lettore di testo (OCR, alcuni MB): in cache al primo uso, in una cache a parte che dipende solo dai
      suoi file, così resta valida anche quando si aggiorna l'app.
    - Tutto il resto (Firebase, emulatori, altre origini) non passa da qui: i dati li gestisce Firestore. */
-const VERSION = "1.4.0-dfdd0c01";
+const VERSION = "1.4.1-26a242ef";
 const CACHE = 'bdc-shell-' + VERSION;
-const ASSETS = ["index.html","app.T2RQVFWC.js","chunk.MN22U7AT.js","style.IE6JJFLL.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
-const LAZY = ["barlow-500.XG5KS5C2.woff2","barlow-600.APFZWJSU.woff2","barlow-700.5OFOGNFS.woff2","chunk.YGCU7BHH.js","hanken.ZZ3K7K5Y.woff2","lexend.E3UK65HO.woff2"];
+const ASSETS = ["index.html","app.5GYGJJSK.js","chunk.7CYZUPHI.js","style.CWUO6Z6K.css","manifest.webmanifest","icons/icon-192.png","icons/apple-touch-icon.png","icons/favicon-32.png"];
+const LAZY = ["barlow-500.XG5KS5C2.woff2","barlow-600.APFZWJSU.woff2","barlow-700.5OFOGNFS.woff2","carta-mps.PHC5RM4G.webp","chunk.55HOY5EV.js","hanken.ZZ3K7K5Y.woff2","lexend.E3UK65HO.woff2"];
 const OCR_CACHE = 'bdc-ocr-' + "4dcbbaf5";
 const OCR_ASSETS = ["ocr/4dcbbaf5/worker.min.js","ocr/4dcbbaf5/tesseract-core-simd-lstm.wasm.js","ocr/4dcbbaf5/tesseract-core-lstm.wasm.js","ocr/4dcbbaf5/ita.traineddata.gz"];
 const NAV_TIMEOUT_MS = 4000;
