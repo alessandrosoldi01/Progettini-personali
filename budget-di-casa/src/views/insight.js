@@ -5,7 +5,7 @@
 import { ctx } from '../ctx.js';
 import { $, h, sv, svTitle } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { Anim, Modal, TxView } from '../ui/ui.js';
+import { Anim, Look, Modal, TxView } from '../ui/ui.js';
 import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
@@ -60,32 +60,35 @@ export const Insight = {
     const nCards = Calc.activeCards(s).length;
     const fam = h('div', { class: 'hero-v num', id: 'family-total' });
     Anim.money(fam, 'family', Calc.familyTotal(s), { fromZero: App.animateCards });
-    view.append(h('section', { class: 'hero', 'aria-label': 'Saldo totale famiglia' },
+    const hero = h('section', { class: 'hero', 'aria-label': 'Saldo totale famiglia' },
       h('div', null, h('div', { class: 'hero-l' }, 'Saldo totale famiglia, oggi'), fam),
-      h('div', { class: 'hero-r' }, nCards + (nCards === 1 ? ' carta' : ' carte'), h('br'), 'di entrambi')));
-    const note = balanceNote(s); if (note) view.append(note);
+      h('div', { class: 'hero-r' }, nCards + (nCards === 1 ? ' carta' : ' carte'), h('br'), 'di entrambi'));
+    const note = balanceNote(s);
     // speso + confronto
     const spent = Calc.sumExpenses(txs, r.from, r.to);
     const cmp = Calc.monthCompare(txs, sel, today, cy);
     const prevKnown = !!s.history || cmp.prev.from >= s.windowStart;
     const since = isCur ? Insight.since(r.from, today) : Dates.cap(cy.text(sel.y, sel.m));
-    view.append(h('div', { class: 'tiles' },
+    const tiles = h('div', { class: 'tiles' },
       h('section', { class: 'tile', 'aria-labelledby': 'tile-spent-l' },
         h('div', { class: 'tile-l', id: 'tile-spent-l' }, isCur ? 'Speso questo mese' : 'Speso a ' + cy.monthName(sel.m)),
         h('div', { class: 'tile-v num', id: 'spent-month' }, Money.format(spent)),
         h('div', { class: 'tile-s' }, isFuture ? 'Non ancora iniziato: ' + cy.text(sel.y, sel.m) : since + ', senza giroconti e prelievi')),
-      Insight.compareTile(cmp, prevKnown, isFuture)));
-    view.append(Insight.budgetBox(s, txs, spent, r, isCur ? 'cur' : isFuture ? 'future' : 'past'));
+      Insight.compareTile(cmp, prevKnown, isFuture));
+    const budget = Insight.budgetBox(s, txs, spent, r, isCur ? 'cur' : isFuture ? 'future' : 'past');
     const cash = Insight.cashBox(s, txs, r, isCur);
-    if (cash) view.append(cash);
     // grafici
-    view.append(h('div', { class: 'sec' }, h('h2', null, isCur ? 'Il mese in grafici' : cy.name(sel.y, sel.m) + ' in grafici')));
-    view.append(Insight.chartCategories(Calc.byCategory(s, txs, r.from, r.to), sel, cy));
-    const months = Calc.lastMonths(txs, sel, 6, cy).map(m => Object.assign(m, { missing: !s.history && cy.range(m.y, m.m).from < s.windowStart }));
-    view.append(Insight.chartMonths(months, s));
-    view.append(Insight.chartSplit(Calc.splitByPerson(s, txs, r.from, r.to), sel, cy));
-    view.append(Insight.cardsBox(s));
-    view.append(Insight.movimenti(s, b, cy));
+    const charts = [
+      h('div', { class: 'sec' }, h('h2', null, isCur ? 'Il mese in grafici' : cy.name(sel.y, sel.m) + ' in grafici')),
+      Insight.chartCategories(Calc.byCategory(s, txs, r.from, r.to), sel, cy),
+      Insight.chartMonths(Calc.lastMonths(txs, sel, 6, cy).map(m => Object.assign(m, { missing: !s.history && cy.range(m.y, m.m).from < s.windowStart })), s),
+      Insight.chartSplit(Calc.splitByPerson(s, txs, r.from, r.to), sel, cy)];
+    const cards = Insight.cardsBox(s), movs = Insight.movimenti(s, b, cy);
+    // stessi blocchi, ordine diverso: nella grafica Nuova prima il mese, poi i saldi di oggi
+    const parts = Look.isNew()
+      ? [h('div', { class: 'isum' }, tiles, budget), ...charts, h('div', { class: 'ibal' }, hero, note, cards), cash, movs]
+      : [hero, note, tiles, budget, cash, ...charts, cards, movs];
+    view.append(...parts.filter(Boolean));
     return view;
   },
   mounted() { Insight.refreshList(); },
@@ -234,6 +237,7 @@ export const Insight = {
       h('h3', { id: 'chart-cat-t' }, 'Spese per categoria'),
       h('div', { class: 'csub' }, cy.name(sel.y, sel.m) + ' · totale ' + Money.format(total)));
     if (!rows.length) { fig.append(h('p', { class: 'csub' }, 'Nessuna spesa in questo mese.')); return fig; }
+    if (Look.isNew()) { fig.append(Insight.catBars(rows, total)); return fig; }
     const W = 320, rowH = 30, labelW = 112, valW = 76, barMax = W - labelW - valW - 6;
     const H = rows.length * rowH, max = rows[0].cents || 1;
     const desc = rows.map(r => r.name + ' ' + Money.format(r.cents)).join(', ');
@@ -252,12 +256,24 @@ export const Insight = {
     fig.append(svg);
     return fig;
   },
+  /** Grafica Nuova: icona, nome intero e importo sopra una barra a tutta larghezza (stessi numeri della Classica). */
+  catBars(rows, total) {
+    const max = rows[0].cents || 1;
+    return h('ul', { class: 'cbars' }, rows.map(r => {
+      const pct = Money.pct((r.cents * 100) / total, 0);
+      return h('li', { class: 'cbar' },
+        h('span', { class: 'txic', 'data-ic': r.icon, 'aria-hidden': 'true' }, icon(r.icon, 18)),
+        h('span', { class: 'cb-n' }, r.name),
+        h('span', { class: 'cb-v num' }, Money.format(r.cents), h('span', { class: 'cb-p' }, pct)),
+        h('span', { class: 'cb-t', 'aria-hidden': 'true' }, h('i', { 'data-ic': r.icon, style: { width: Math.max(1.5, (r.cents / max) * 100).toFixed(1) + '%' } })));
+    }));
+  },
   chartMonths(months, s) {
     const missing = months.some(m => m.missing);
     const fig = h('figure', { class: 'chart', id: 'chart-months' },
       h('h3', null, 'Andamento ultimi 6 mesi'),
       h('div', { class: 'csub' }, 'Spese totali per mese di budget, senza giroconti. Il mese scelto è evidenziato.'));
-    const W = 320, H = 176, base = 144, top = 22, slot = W / months.length, bw = 24;
+    const W = 320, H = 176, base = 144, top = 22, slot = W / months.length, bw = Look.isNew() ? 36 : 24;
     const max = Math.max(1, ...months.map(m => (m.missing ? 0 : m.cents)));
     const svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img',
       'aria-label': 'Spese per mese: ' + months.map(m => m.name + ' ' + (m.missing ? 'non caricato' : Money.format(m.cents))).join(', ') });
@@ -318,7 +334,7 @@ export const Insight = {
     const cash = Calc.cashVisible(s) ? Calc.cashCard(s) : null;
     if (cash) {
       list.append(h('button', { class: 'gitem', type: 'button', 'data-fk': 'ins-card:' + cash.id, onclick: e => Detail.card(cash, e.currentTarget) },
-        h('span', { class: 'mini cs-' + cash.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'mini wcash cs-' + cash.style, 'aria-hidden': 'true' }),
         h('span', { class: 'gl' }, h('span', { class: 'gt' }, cash.name), h('span', { class: 'gs' }, 'Di casa · condivisi')),
         h('span', { class: 'gv' }, Money.format(Calc.cashBalance(s)))));
     }
@@ -421,7 +437,7 @@ export const Insight = {
         const v = TxView.describe(s, t, today);
         const ro = !Calc.canEditTx(t, App.uid);
         nodes.push(h('button', { class: 'txline', type: 'button', 'data-fk': 'itx:' + t.id, 'data-tx': t.id, onclick: e => Entry.open({ tx: t, trigger: e.currentTarget }) },
-          h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'aria-hidden': 'true' }, icon(v.icon, 18)),
+          h('span', { class: 'txic' + (v.neutral ? ' neutral' : ''), 'data-ic': v.icon, 'aria-hidden': 'true' }, icon(v.icon, 18)),
           h('span', { class: 'txmain' }, h('span', { class: 'txt' }, v.title, v.catName && v.catName !== v.title ? h('span', { class: 'sr-only' }, ', ' + v.catName) : null),
             h('span', { class: 'txs' }, v.sub + (ro && t.type === 'transfer' ? ' · di' + NBSP + Calc.personName(Calc.txAuthor(s, t)) : ''))),
           h('span', { class: 'txa' + (v.cls ? ' ' + v.cls : '') }, v.amount)));
