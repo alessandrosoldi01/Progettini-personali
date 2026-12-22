@@ -3,6 +3,7 @@ import { ctx } from '../ctx.js';
 import { $, h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { Anim, Look, Toast, TxView } from '../ui/ui.js';
+import { Prefs } from '../ui/prefs.js';
 import { SyncBar } from '../ui/syncbar.js';
 import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
@@ -19,7 +20,7 @@ export const Home = {
   render() {
     const s = App.state, me = s.me, person = Calc.person(me), today = App.today(), cy = App.cy();
     const own = Calc.myCards(s);
-    const cards = Calc.walletCards(s);
+    const cards = Home.cards();
     if (!cards.some(c => c.id === App.sel)) App.sel = cards.length ? cards[0].id : null;
     const view = h('div', { class: 'view view-home' });
     // grafica Nuova: stessi pulsanti e stessi dati, disposti in un altro modo (stili in nuova.css)
@@ -53,7 +54,7 @@ export const Home = {
       own.length ? h('button', { class: 'pill', type: 'button', id: 'btn-withdraw', 'data-fk': 'withdraw', onclick: e => Entry.open({ mode: 'withdrawal', fromId: sel(), trigger: e.currentTarget }) }, icon('wallet', neu ? 22 : 18), 'Prelievo') : null,
       h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', neu ? 22 : 18), neu ? h('span', null, 'Importa', h('span', { class: 'sr-only' }, ' da screenshot')) : 'Importa da screenshot'),
       h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', neu ? 22 : 18), neu ? h('span', null, 'Gestisci', h('span', { class: 'sr-only' }, ' carte')) : 'Gestisci carte'),
-      own.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
+      cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
     if (neu) { const st = Story.homeCard(); if (st) view.append(st); }
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
@@ -66,6 +67,8 @@ export const Home = {
     box.append(h('div', { class: 'list', id: 'home-txs' }));
     return view;
   },
+  /** Le carte nell'ordine scelto: le proprie (ordine salvato) e i Contanti dove li ha messi questo telefono. */
+  cards() { return Calc.walletCards(App.state, Prefs.get().cashPos); },
   avatar(person) {
     return h('button', { class: 'avatar', type: 'button', id: 'home-avatar', 'aria-label': 'Profilo di ' + person.name + ': apri le impostazioni', onclick: () => App.setTab('settings') }, person.initial);
   },
@@ -84,7 +87,7 @@ export const Home = {
   },
   /* ---------------- Carte nei temi Wallet e Minimal: tutte visibili, un tocco sceglie ---------------- */
   cardStack(skin) {
-    const s = App.state, cards = Calc.walletCards(s);
+    const s = App.state, cards = Home.cards();
     const add = (cls, label, sz) => h('button', { class: cls, type: 'button', id: 'home-add-card', 'data-fk': 'add-card', 'aria-label': 'Aggiungi carta', onclick: e => Editors.card(null, e.currentTarget) }, icon('plus', sz, 2.3), label);
     if (skin === 'minimal') return [...cards.map(c => Home.cardRow(c)), add('crow-add', 'Aggiungi carta', 18)];
     if (!cards.length) return [add('wadd', 'Aggiungi carta', 26)];
@@ -157,7 +160,7 @@ export const Home = {
   mounted() {
     const wallet = $('#wallet');
     if (!wallet) { Home.renderTxs(); return; }
-    const cards = Calc.walletCards(App.state);
+    const cards = Home.cards();
     const idx = Math.max(0, cards.findIndex(c => c.id === App.sel));
     wallet.scrollLeft = idx * Home.step(wallet);
     let timer = null;
@@ -167,10 +170,12 @@ export const Home = {
   },
   syncFromScroll() {
     const wallet = $('#wallet'); if (!wallet) return;
-    const cards = Calc.walletCards(App.state);
+    const cards = Home.cards();
     const i = Math.max(0, Math.min(cards.length, Math.round(wallet.scrollLeft / Home.step(wallet))));
     Home.updatePager(i);
-    if (i < cards.length && cards[i].id !== App.sel) { App.sel = cards[i].id; Home.renderTxs(); }
+    // la carta si legge dallo schermo: i dati possono essere già in un altro ordine (es. subito dopo "Riordina")
+    const el = wallet.children[i], id = el && el.dataset.card;
+    if (id && id !== App.sel && cards.some(c => c.id === id)) { App.sel = id; Home.renderTxs(); }
   },
   goTo(i) {
     const wallet = $('#wallet'); if (!wallet) return;

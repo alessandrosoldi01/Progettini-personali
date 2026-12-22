@@ -26,6 +26,8 @@ export const Prefs = {
       onboardingLater: p.onboardingLater && typeof p.onboardingLater === 'object' ? p.onboardingLater : {},
       // ultima persona che ha usato l'app su questo telefono: serve solo a colorare l'avvio con il suo tema
       lastPerson: p.lastPerson === 'ale' || p.lastPerson === 'giu' ? p.lastPerson : null,
+      // posizione dei Contanti tra le proprie carte in Home (quante carte prima); null = in fondo
+      cashPos: Number.isInteger(p.cashPos) && p.cashPos >= 0 && p.cashPos < 1000 ? p.cashPos : null,
       // importazione da screenshot: { mps|buddy|generic: id della carta }
       importCards: importCards(p.importCards)
     };

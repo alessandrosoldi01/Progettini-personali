@@ -100,6 +100,11 @@ In Impostazioni si sceglie "Classica" o "Nuova" e, per la Nuova, il tema: Wallet
 "Il nostro mese" (solo nella Nuova) racconta il mese finito: legge i dati e non li modifica.
 Esiti delle prove: `design/VERIFICA.md`.
 
+## Carte MPS e Buddybank, Contanti nel riordino
+
+Due stili di carta in più ("MPS" e "Buddybank"), disegni originali senza marchi: `src/styles/banche.css`.
+Mappa: Natural Earth (pubblico dominio). In "Riordina" ci sono anche i Contanti: la loro posizione resta sul telefono.
+
 ## Importa da screenshot
 
 Home → **Importa da screenshot** → scegli uno o più screenshot dell'elenco movimenti (pensato per MPS e

@@ -6,6 +6,7 @@ import { Modal, Dialog, Toast } from '../ui/ui.js';
 import { Money } from '../core/money.js';
 import { Calc } from '../core/calc.js';
 import { Dates } from '../core/dates.js';
+import { Prefs } from '../ui/prefs.js';
 import { CARD_STYLES, CAT_ICON_CHOICES, PEOPLE, MAX_CENTS } from '../core/constants.js';
 import { App } from '../app.js';
 import { Detail } from './detail.js';
@@ -115,7 +116,7 @@ export const Editors = {
   /* ---------------- Riordino delle proprie carte (frecce: accessibile, niente trascinamento) ---------------- */
   reorder(trigger) {
     const d = sheet(), close = () => Modal.close(d);
-    let list = Calc.myCards(App.state).slice();
+    let list = Calc.walletCards(App.state, Prefs.get().cashPos).slice();
     const startIds = list.map(c => c.id).join('|');
     const ol = h('ol', { class: 'ordlist', id: 'ord-list' });
     const live = h('div', { class: 'sr-only', id: 'ord-live', 'aria-live': 'polite' });
@@ -128,8 +129,8 @@ export const Editors = {
     };
     const draw = (focusId, dir) => {
       ol.replaceChildren(...list.map((c, i) => h('li', { class: 'ordrow', 'data-card': c.id },
-        h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
-        h('span', { class: 'ordtxt' }, h('span', { class: 'ordn' }, c.name), c.last4 ? h('span', { class: 'ords' }, '•••• ' + c.last4) : null),
+        h('span', { class: 'mini ' + (c.shared ? 'wcash ' : '') + 'cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'ordtxt' }, h('span', { class: 'ordn' }, c.name), c.shared || c.last4 ? h('span', { class: 'ords' }, c.shared ? 'Di casa' : '•••• ' + c.last4) : null),
         h('button', { class: 'ordbtn', type: 'button', 'data-dir': 'up', 'aria-label': 'Sposta ' + c.name + ' più in alto', disabled: i === 0, onclick: () => move(i, -1) }, icon('up', 20, 2.2)),
         h('button', { class: 'ordbtn', type: 'button', 'data-dir': 'down', 'aria-label': 'Sposta ' + c.name + ' più in basso', disabled: i === list.length - 1, onclick: () => move(i, 1) }, icon('down', 20, 2.2)))));
       if (focusId) {
@@ -142,11 +143,16 @@ export const Editors = {
     const save = () => {
       close();
       if (list.map(c => c.id).join('|') === startIds) { Toast.show('Nessuna modifica da salvare', { icon: 'info' }); return; }
-      Toast.show(ctx.actions.reorderCards(list.map(c => c.id)) ? 'Ordine delle carte aggiornato' : 'Nessuna modifica da salvare', { icon: 'check' });
+      // i Contanti sono di tutti e due: la loro posizione resta su questo telefono, nel database va solo l'ordine delle proprie carte
+      const own = list.filter(c => !c.shared), at = list.findIndex(c => c.shared);
+      if (at >= 0) Prefs.set({ cashPos: at === own.length ? null : at });
+      ctx.actions.reorderCards(own.map(c => c.id));
+      App.render({ keep: true });
+      Toast.show('Ordine delle carte aggiornato', { icon: 'check' });
     };
     draw();
     d.replaceChildren(h('div', { class: 'sheet-in' }, Modal.sheetHeader('Riordina le carte', 'sheet-title', close),
-      h('p', { class: 'lead' }, 'Usa le frecce per scegliere l’ordine in cui vedi le tue carte nella Home. Vale solo per le tue carte.'),
+      h('p', { class: 'lead' }, 'Usa le frecce per scegliere l’ordine in cui vedi le tue carte nella Home. ' + (list.some(c => c.shared) ? 'La posizione dei Contanti vale solo su questo telefono.' : 'Vale solo per le tue carte.')),
       ol, live,
       h('div', { class: 'sheet-btns' }, h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'ord-save', onclick: save }, 'Salva ordine'))));
     Modal.open(d, trigger);

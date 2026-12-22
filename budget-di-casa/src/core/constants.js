@@ -19,7 +19,8 @@ export const PERSON_IDS = PEOPLE.map(p => p.id);
 
 export const CARD_STYLES = [
   { id: 'aurora', name: 'Aurora' }, { id: 'orchidea', name: 'Orchidea' }, { id: 'oceano', name: 'Oceano' },
-  { id: 'tramonto', name: 'Tramonto' }, { id: 'notte', name: 'Notte' }, { id: 'smeraldo', name: 'Smeraldo' }
+  { id: 'tramonto', name: 'Tramonto' }, { id: 'notte', name: 'Notte' }, { id: 'smeraldo', name: 'Smeraldo' },
+  { id: 'mps', name: 'MPS' }, { id: 'buddy', name: 'Buddybank' }
 ];
 export const CARD_STYLE_IDS = CARD_STYLES.map(s => s.id);
 

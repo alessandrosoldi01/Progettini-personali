@@ -76,7 +76,7 @@ const result = await build({
   splitting: true,
   outdir: out,
   metafile: true,
-  loader: { '.woff2': 'file' },
+  loader: { '.woff2': 'file', '.webp': 'file' },
   assetNames: '[name].[hash]',
   define: { __APP_VERSION__: JSON.stringify(version), __OCR_BASE__: JSON.stringify(ocrDir) },
   logLevel: 'warning'
@@ -98,7 +98,7 @@ const visit = f => {
   for (const imp of (metaOut[key] && metaOut[key].imports) || []) if (imp.kind === 'import-statement' && !imp.external) visit(rel(imp.path));
 };
 visit(js);
-const lazy = outputs.filter(f => (f.endsWith('.js') && !startup.has(f)) || f.endsWith('.woff2')).sort(); // caratteri: solo per chi usa quel tema
+const lazy = outputs.filter(f => (f.endsWith('.js') && !startup.has(f)) || /\.(woff2|webp)$/.test(f)).sort(); // caratteri e disegni delle carte: solo per chi li usa
 const startupJs = Array.from(startup).filter(f => f !== js).sort();
 
 // lettore di testo (OCR)

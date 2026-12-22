@@ -1,0 +1,50 @@
+/* Carte ispirate a quelle vere: MPS (mappamondo ad acquerello) e Buddybank (bianca con le frecce rosse).
+   Disegni originali, senza marchi. Uguali in tutte le grafiche: il selettore :is(html,#_) vince sugli stili dei temi. */
+:root{
+  --bk-cerchi:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23E5202E'/%3E%3Ccircle cx='36' cy='16' r='16' fill='%23F79E1B'/%3E%3Cpath d='M26 3.5a16 16 0 0 1 0 25a16 16 0 0 1 0-25' fill='%23F26A21'/%3E%3C/svg%3E");
+  --bk-chip:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 30'%3E%3Crect width='40' height='30' rx='6' fill='%23D9B45B'/%3E%3Cpath d='M13 0v30M27 0v30M0 10h13M0 20h13M27 10h13M27 20h13' stroke='%237A5C1E' fill='none'/%3E%3C/svg%3E");
+  --bk-velo:linear-gradient(to top,rgba(255,255,255,.62),rgba(255,255,255,.4) 45%,rgba(255,255,255,0) 62%,rgba(255,255,255,0) 70%,rgba(255,255,255,.4));
+  --bk-frecce:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 130 204' preserveAspectRatio='none'%3E%3Cpath d='M24 0H64L124 102 64 204H24L84 102ZM0 46 32 102 0 158Z' fill='%23DB0F1C'/%3E%3C/svg%3E");
+}
+:is(html,#_){
+  .cs-mps{background:#FFFFFF url("./art/carta-mps.webp") center/cover no-repeat;color:#141414;text-shadow:none}
+  .cs-buddy{background:var(--bk-frecce) left/34% 100% no-repeat,linear-gradient(135deg,#FFFFFF,#ECEDEF) #F4F5F6;color:#141414;text-shadow:none}
+  .cb-mps{background:linear-gradient(135deg,#2FA58C,#C2338B)}
+  .cb-buddy{background:linear-gradient(135deg,#DB0F1C,#8E0A13)}
+  .wcard.cs-mps{background:var(--bk-cerchi) right 20px top 54px/50px 31px no-repeat,var(--bk-chip) left 20px top 54px/40px 30px no-repeat,var(--bk-velo),#FFFFFF url("./art/carta-mps.webp") center/cover no-repeat}
+  .wcard.cs-buddy{background:var(--bk-cerchi) right 20px top 54px/50px 31px no-repeat,var(--bk-frecce) left/34% 100% no-repeat,linear-gradient(135deg,#FFFFFF,#ECEDEF) #F4F5F6;padding-left:37%}
+  .wcard:is(.cs-mps,.cs-buddy){
+    --emboss:none;
+    .wcard-bal{text-shadow:none}
+    .wcard-l4{text-shadow:none}
+    .wcard-edit{border:0;background:#141414;color:#FFFFFF;-webkit-backdrop-filter:none;backdrop-filter:none}
+  }
+  .wcard.cs-buddy .wcard-top{flex-direction:column;align-items:flex-start;gap:1px}
+  .wcard.cs-buddy .wcard-name{max-width:100%}
+  .wcard.cs-buddy .wcard-bal{font-size:29px;padding-right:0}
+  .wcard.cs-buddy .wcard-bal.sm{font-size:25px}
+  .wcard.cs-buddy .wcard-edit{left:14px;right:auto}
+  .peek.cs-buddy{background:var(--bk-frecce) left top/26% 204px no-repeat,linear-gradient(135deg,#FFFFFF,#ECEDEF) #F4F5F6;padding-left:27%}
+  .swatch:is(.cs-mps,.cs-buddy){align-items:flex-end}
+  .swatch.cs-buddy{background:var(--bk-frecce) left/25% 100% no-repeat,linear-gradient(135deg,#FFFFFF,#ECEDEF) #F4F5F6;padding-left:28%;padding-right:2px;font-size:12px}
+  .mini:is(.cs-mps,.cs-buddy){box-shadow:inset 0 0 0 1px rgba(20,20,20,.22)}
+}
+/* Wallet: il chip e il simbolo contactless li disegna già il tema */
+html[data-skin="wallet"]:is(html,#_){
+  .wcard.cs-mps{background:var(--bk-cerchi) right 18px top 50px/50px 31px no-repeat,var(--bk-velo),#FFFFFF url("./art/carta-mps.webp") center/cover no-repeat}
+  .wcard.cs-buddy{background:var(--bk-cerchi) right 18px top 50px/50px 31px no-repeat,var(--bk-frecce) left/34% 100% no-repeat,linear-gradient(135deg,#FFFFFF,#ECEDEF) #F4F5F6}
+  .wcard.cs-buddy::before,.wcard.cs-buddy .wchip{display:none}
+  .wcard.cs-buddy .wcard-top{margin-bottom:22px}
+}
+/* Minimal: al posto delle carte ci sono dei pallini di colore */
+html[data-skin="minimal"]:is(html,#_){
+  :is(.cdot,.mini).cs-mps{background:conic-gradient(#E8452C,#F2B705,#7DBB3C,#2C9AD0,#8E3A9D,#E8452C);box-shadow:none}
+  :is(.cdot,.mini).cs-buddy{background:#DB0F1C;box-shadow:none}
+}
+/* schermi piccoli: il saldo non arriva sotto la matita */
+@media (max-width:350px){
+  :is(html,#_) .swatch.cs-buddy{font-size:11px;letter-spacing:-.02em;padding-left:25%;padding-right:0}
+  html[data-skin="notte"]:is(html,#_) .wcard.cs-buddy .wcard-top{font-size:15px}
+  html[data-skin="notte"]:is(html,#_) .wcard:not(.cs-buddy) .wcard-bal{font-size:30px}
+  html[data-skin="notte"]:is(html,#_) .wcard:not(.cs-buddy) .wcard-bal.sm{font-size:24px}
+}

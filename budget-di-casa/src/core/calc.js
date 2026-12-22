@@ -115,10 +115,12 @@ export const Calc = {
   myCards(state, includeArchived) {
     return state.cards.filter(c => c.ownerUid === state.uid && !c.shared && (includeArchived || !c.archived));
   },
-  /** Carte della Home: le proprie e, finché ci sono contanti, la carta Contanti di casa (in fondo). */
-  walletCards(state) {
+  /** Carte della Home: le proprie e, finché ci sono contanti, la carta Contanti di casa (in fondo, o dopo le prime cashPos carte). */
+  walletCards(state, cashPos) {
     const mine = Calc.myCards(state);
-    return Calc.cashVisible(state) ? mine.concat([Calc.cashCard(state)]) : mine;
+    if (!Calc.cashVisible(state)) return mine;
+    const at = Number.isInteger(cashPos) && cashPos >= 0 ? Math.min(cashPos, mine.length) : mine.length;
+    return [...mine.slice(0, at), Calc.cashCard(state), ...mine.slice(at)];
   },
   /** Carte su cui si possono registrare spese e ricariche: le proprie e i Contanti di casa (se visibili o già usati dal movimento). */
   canUseForEntry(state, card, uid, keepId) {

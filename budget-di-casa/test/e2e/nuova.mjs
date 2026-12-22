@@ -18,6 +18,8 @@ try {
       const prev = await phone(old, u);
       for (const tab of ['home', 'insight']) {
         await prev.click('#nav-' + tab); await now.click('#nav-' + tab);
+        // novità voluta (1.4.1): con una sola carta e i Contanti ora c'è anche "Riordina"
+        if (tab === 'home' && !await prev.locator('#btn-reorder').count()) await now.evaluate(() => { const b = document.querySelector('#btn-reorder'); if (b) b.remove(); });
         const a = await shot(prev, 'classica-prima-' + who + '-' + tab, { fullPage: true }), b = await shot(now, 'classica-dopo-' + who + '-' + tab, { fullPage: true });
         assert.ok(a.equals(b), 'la Classica è cambiata: ' + who + ' ' + tab);
       }

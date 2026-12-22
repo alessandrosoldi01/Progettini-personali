@@ -64,6 +64,8 @@ test('visibilità: Contanti in Home e nei selettori solo con saldo ≠ 0 (anche 
   const s = withCash([T('2026-12-02', 'a-intesa', C, 5000)], { uid: UID_G, me: 'giu' });
   assert.equal(Calc.cashVisible(s), true);
   assert.deepEqual(Calc.walletCards(s).map(c => c.id), ['g-carta', C], 'anche per chi non ha prelevato');
+  assert.deepEqual(Calc.walletCards(s, 0).map(c => c.id), [C, 'g-carta'], 'Contanti per primi, se scelto');
+  assert.deepEqual(Calc.walletCards(s, 9).map(c => c.id), ['g-carta', C], 'posizione oltre la fine: in fondo');
   assert.ok(!Calc.myCards(s, true).some(c => c.id === C), 'Giulia l’ha creata ma non è "sua"');
   assert.equal(Calc.canEditCard(Calc.card(s, C), UID_G), false);
   assert.ok(Calc.activeCards(s).some(c => c.id === C));
