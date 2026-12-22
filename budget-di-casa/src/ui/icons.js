@@ -19,6 +19,8 @@ const ICONS = {
   plusc: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
   swap: '<path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>',
   reorder: '<path d="M8 5v14M4 15l4 4 4-4M16 19V5M12 9l4-4 4 4"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   chev: '<path d="M6 9l6 6 6-6"/>',
   chevr: '<path d="M9 6l6 6-6 6"/>',

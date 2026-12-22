@@ -21,6 +21,8 @@ export const Prefs = {
       // grafica: 'classica' (predefinita) o 'nuova' con il suo tema; chi non sceglie resta com'era
       look: p.look === 'nuova' ? 'nuova' : 'classica',
       skin: ['wallet', 'minimal', 'notte', 'auto'].includes(p.skin) ? p.skin : 'wallet',
+      // "Il nostro mese": ultimo mese già visto o saltato su questo telefono ("YYYY-MM")
+      storySeen: typeof p.storySeen === 'string' && /^\d{4}-\d{2}$/.test(p.storySeen) ? p.storySeen : null,
       onboardingLater: p.onboardingLater && typeof p.onboardingLater === 'object' ? p.onboardingLater : {},
       // ultima persona che ha usato l'app su questo telefono: serve solo a colorare l'avvio con il suo tema
       lastPerson: p.lastPerson === 'ale' || p.lastPerson === 'giu' ? p.lastPerson : null,

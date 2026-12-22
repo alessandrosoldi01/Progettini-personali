@@ -191,7 +191,7 @@ function rowEditor(it) {
     Editors.field('imp-n-' + k, 'Nota', note),
     h('p', { class: 'hint imp-preview', id: 'imp-pv-' + k }, previewOf(it)),
     h('button', { class: 'btn btn-block imp-done', type: 'button', onclick: () => ImportView.toggleEdit(it) }, 'Fatto'),
-    it.manual ? h('button', { class: 'linkbtn sm danger imp-del', type: 'button', onclick: () => ImportView.removeRow(it) }, icon('trash', 16, 2), 'Elimina questa riga') : null];
+    it.manual ? h('button', { class: 'linkbtn sm danger imp-del', type: 'button', onclick: () => ImportView.removeRow(it) }, icon('trash', 16, 2), 'Elimina questa riga') : null].filter(Boolean);
 }
 
 const previewOf = it => 'Nel movimento: «' + (composeNote(it.desc, it.note) || '—') + '»';

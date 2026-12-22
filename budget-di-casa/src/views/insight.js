@@ -16,6 +16,7 @@ import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
 import { Detail } from './detail.js';
+import { Story } from './story.js';
 
 export const Insight = {
   cur: null, // { sel, cur, min, isCur } dell'ultimo disegno
@@ -86,7 +87,7 @@ export const Insight = {
     const cards = Insight.cardsBox(s), movs = Insight.movimenti(s, b, cy);
     // stessi blocchi, ordine diverso: nella grafica Nuova prima il mese, poi i saldi di oggi
     const parts = Look.isNew()
-      ? [h('div', { class: 'isum' }, tiles, budget), ...charts, h('div', { class: 'ibal' }, hero, note, cards), cash, movs]
+      ? [h('div', { class: 'isum' }, tiles, budget), Story.insightButton(sel), ...charts, h('div', { class: 'ibal' }, hero, note, cards), cash, movs]
       : [hero, note, tiles, budget, cash, ...charts, cards, movs];
     view.append(...parts.filter(Boolean));
     return view;

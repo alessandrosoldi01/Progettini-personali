@@ -11,6 +11,7 @@ import { MAX_CENTS, NBSP } from '../core/constants.js';
 import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
+import { Story } from './story.js';
 
 let importView = null; // modulo dell'importazione da screenshot, caricato al primo uso
 
@@ -53,6 +54,7 @@ export const Home = {
       h('button', { class: 'pill', type: 'button', id: 'btn-import', 'data-fk': 'import', onclick: e => Home.openImport(e.currentTarget) }, icon('scan', neu ? 22 : 18), neu ? h('span', null, 'Importa', h('span', { class: 'sr-only' }, ' da screenshot')) : 'Importa da screenshot'),
       h('button', { class: 'pill', type: 'button', id: 'btn-manage-cards', onclick: () => App.setTab('settings', { anchor: 'sec-cards' }) }, icon('card', neu ? 22 : 18), neu ? h('span', null, 'Gestisci', h('span', { class: 'sr-only' }, ' carte')) : 'Gestisci carte'),
       own.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
+    if (neu) { const st = Story.homeCard(); if (st) view.append(st); }
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
     // movimenti della carta selezionata
