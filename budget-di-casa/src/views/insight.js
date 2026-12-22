@@ -358,19 +358,19 @@ export const Insight = {
       h('button', { class: 'linkbtn sm', type: 'button', id: 'btn-csv', onclick: e => Insight.exportCsv(e.currentTarget) }, icon('download', 16, 2), 'Esporta CSV')));
     const pchips = [['all', 'Tutti']].concat(PEOPLE.map(p => [p.id, p.name])).map(([id, l]) =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': String(f.person === id), 'data-person': id, 'data-fk': 'person-chip:' + id,
-        onclick: () => { f.person = id; Insight.refresh(); } }, l));
+        onclick: () => { App.filters.person = id; Insight.refresh(); } }, l));
     const extra = (f.cardId !== 'all' ? 1 : 0) + (f.categoryId !== 'all' ? 1 : 0);
     pchips.push(h('button', { class: 'chip', type: 'button', id: 'btn-filters', 'aria-haspopup': 'dialog', 'aria-pressed': String(extra > 0),
       onclick: e => Insight.openFilters(e.currentTarget) }, icon('filter', 16, 2), 'Filtri', extra ? h('span', { class: 'cnt' }, String(extra)) : null));
     wrap.append(h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtra per persona', id: 'chips-person' }, pchips));
     wrap.append(h('div', { class: 'chips', role: 'group', 'aria-label': 'Periodo', id: 'chips-period' }, PERIODS.map(p =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': String(f.period === p.id), 'data-period': p.id, 'data-fk': 'period-chip:' + p.id,
-        onclick: () => { f.period = p.id; Insight.refresh(); } }, Insight.periodLabel(p.id, b, cy)))));
+        onclick: () => { App.filters.period = p.id; Insight.refresh(); } }, Insight.periodLabel(p.id, b, cy)))));
     let deb = null;
     wrap.append(h('div', { class: 'search', role: 'search' }, icon('search', 20, 2),
       h('input', { type: 'search', id: 'ins-search', value: f.q, placeholder: 'Cerca nota, categoria o carta', 'aria-label': 'Cerca nei movimenti',
         autocomplete: 'off', enterkeyhint: 'search',
-        oninput: e => { f.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => { App.txLimit = 60; Insight.refreshList(); }, 120); } })));
+        oninput: e => { App.filters.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => { App.txLimit = 60; Insight.refreshList(); }, 120); } })));
     wrap.append(h('div', { class: 'active-f', id: 'ins-active' }));
     wrap.append(h('p', { class: 'summary', id: 'ins-summary', 'aria-live': 'polite' }));
     wrap.append(h('div', { class: 'txlist', id: 'ins-list' }));
@@ -426,7 +426,7 @@ export const Insight = {
           App.filters = Calc.defaultFilters(); App.filters.period = 'all';
           if (q) q.value = '';
           Insight.refresh();
-        } }, 'Azzera filtri'))), historyRow);
+        } }, 'Azzera filtri'))), ...(historyRow ? [historyRow] : []));
       return;
     }
     const shown = txs.slice(0, App.txLimit);

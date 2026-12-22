@@ -38,9 +38,10 @@ async function walk(page, name) {
   await page.click('#chips-person [data-person="giu"]'); out.giulia = await facts(page); await page.click('#chips-person [data-person="all"]');
   await page.click('#chips-period [data-period="all"]'); out.tutto = await facts(page);
   await page.fill('#ins-search', 'benzina'); await page.waitForTimeout(250); out.cerca = await facts(page);
-  await page.fill('#ins-search', 'zzz'); await page.waitForTimeout(250); out.vuoto = await facts(page); if (name) await shot(page, 'insight-' + name + '-vuoto'); await page.click('#btn-reset-filters'); out.azzera = await facts(page);
-  // dopo Azzera filtri i pulsanti si ricollegano solo al ridisegno (comportamento già presente nella Classica)
-  await page.click('#nav-home'); await page.click('#nav-insight'); await page.waitForTimeout(400);
+  await page.fill('#ins-search', 'zzz'); await page.waitForTimeout(250); out.vuoto = await facts(page); assert.doesNotMatch(await page.innerText('#ins-list'), /null/); if (name) await shot(page, 'insight-' + name + '-vuoto'); await page.click('#btn-reset-filters'); out.azzera = await facts(page);
+  // dopo "Azzera filtri" pulsanti e ricerca devono filtrare subito
+  await page.click('#chips-person [data-person="giu"]'); const gi = await facts(page); assert.ok(gi.list.length < out.azzera.list.length && gi.sum[0] !== out.azzera.sum[0], 'persona dopo Azzera filtri');
+  await page.click('#chips-person [data-person="all"]'); await page.fill('#ins-search', 'benzina'); await page.waitForTimeout(250); assert.match((await facts(page)).sum[0], /^5 movimenti/); await page.fill('#ins-search', ''); await page.waitForTimeout(250);
   await page.click('#btn-filters'); await page.selectOption('#f-cat', 'bollette'); await page.selectOption('#f-card', 'conto'); if (name) await shot(page, 'filtri-' + name); await page.click('#f-apply'); await page.waitForTimeout(100); out.filtri = await facts(page);
   await page.click('#btn-csv'); out.csv = await page.inputValue('#csv-text'); if (name) await shot(page, 'csv-' + name); await page.evaluate(() => document.getElementById('dlg-sheet').close('cancel'));
   await page.click('#btn-filters'); await page.click('#f-clear'); await page.click('#chips-period [data-period="month"]');
@@ -81,6 +82,8 @@ try {
     for (const p of [prev, page]) { await p.click('#nav-insight'); await p.waitForTimeout(900); }
     for (const step of [null, '#mn-prev', '#mn-today', '#mn-next']) {
       if (step) for (const p of [prev, page]) { await p.click(step); await p.waitForTimeout(800); }
+      // la 1.3.0 scriveva "null" sotto un elenco vuoto: corretto, quindi si toglie dal confronto
+      await prev.evaluate(() => { for (const n of Array.from(document.querySelector('#ins-list').childNodes)) if (n.nodeType === 3) n.remove(); });
       const a = await shot(prev, 'classica-prima', { fullPage: true }), b = await shot(page, 'classica-dopo', { fullPage: true });
       assert.ok(a.equals(b), 'Insight Classica cambiato ' + step);
     }

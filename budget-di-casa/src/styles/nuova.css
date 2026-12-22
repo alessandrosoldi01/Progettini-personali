@@ -515,6 +515,68 @@ html[data-skin="notte"] .view-insight{
 
 @media (max-width:340px){html[data-look="nuova"] .view-insight{.cb-n,.cb-v{font-size:14px}.cb-p{min-width:36px}.cbar{column-gap:6px;grid-template-columns:26px minmax(0,1fr) auto}.cbar .txic{width:26px}}}
 
+/* ================= Impostazioni: elenco ================= */
+html[data-look="nuova"] .view-settings{
+  .hdr{padding-top:calc(var(--sat) + 14px)}
+  .h1{margin:0;font-size:24px;letter-spacing:-.01em}
+  .syncbar{margin-top:4px;font-weight:500}
+  .group{margin-top:28px}
+  .group:first-of-type{margin-top:16px}
+  .group > h2{text-transform:none;letter-spacing:0;font-size:20px;font-weight:700;color:var(--text);margin:0 0 8px}
+  .cyc-h{font-size:16px;font-weight:600;color:var(--text)}
+  .gitem{min-height:58px}
+  .gitem .gt{font-weight:500}
+  .gitem .gs,.hint,.note{font-size:14px;line-height:1.45}
+  .gitem .gv{color:var(--text);font-weight:600}
+  .gitem > svg{color:var(--muted)}
+  .gitem.accent,.gitem.accent > svg{color:var(--accent-ink)}
+  .gitem:is(button):active{opacity:.6}
+  .seg-l{font-size:15px;font-weight:500;color:var(--text)}
+  .version{font-size:13px}
+  .txic.sm{width:30px;background:none;border-radius:0}
+  .skin{font-size:14px}
+}
+/* Wallet: scomparti della tasca, con le cuciture */
+html[data-skin="wallet"] .view-settings{
+  .glist{border:0;border-radius:var(--rad)}
+  .seg{background:#101A31;border:0;border-radius:14px}
+  .seg button{border-radius:11px}
+  .seg button[aria-pressed="true"]{background:#F5F7FC;color:#17233F}
+  .mini{width:52px;height:34px;border-radius:5px}
+  .avatar{background:#101A31;border:0;color:#A9C6FF}
+  #sec-profile + .glist{position:relative;padding:8px 6px;background:var(--grain),var(--hero)}
+  #sec-profile + .glist::after{content:"";position:absolute;inset:6px;border:1.6px dashed #C9D6F2;border-radius:9px;opacity:.6;pointer-events:none}
+  #sec-profile + .glist :is(.gs,.accent,.accent > svg){color:#FFFFFF}
+}
+/* Minimal: righe sottili su bianco, nessun riquadro */
+html[data-skin="minimal"] .view-settings{
+  .group{margin-top:34px}
+  .glist{border:0;border-radius:0;background:none;overflow:visible}
+  .gitem,.seg-wrap{padding-left:0;padding-right:0}
+  .glist.mt10{margin-top:0;border-top:1px solid var(--rb)}
+  .seg{background:var(--row-strong);border:0;border-radius:26px}
+  .seg button{border-radius:22px}
+  .seg button[aria-pressed="true"]{background:var(--text);color:#FFFFFF}
+  .mini{width:12px;height:12px;border-radius:6px;box-shadow:none;margin:0 10px 0 8px}
+  .txic.sm{color:var(--text)}
+  .avatar{border:0;color:var(--text)}
+  .hint.below,.cyc-h{margin-left:0;margin-right:0}
+}
+/* Notte: blocchi pieni e icone delle categorie nel loro colore */
+html[data-skin="notte"] .view-settings{
+  .group{margin-left:12px;margin-right:12px}
+  .group > h2,.cyc-h{margin-left:10px}
+  .hint.below{margin-left:10px;margin-right:10px}
+  .glist{border:0;border-radius:var(--rad)}
+  .gitem,.seg-wrap{padding-left:20px;padding-right:18px}
+  .seg{background:#000000;border:0;border-radius:26px}
+  .seg button{border-radius:22px}
+  .avatar{background:#8F7BFF;border:0;color:#000000}
+  .txic.sm{width:36px;height:36px;border-radius:18px;background:var(--row-strong);color:var(--k)}
+  .skins{margin:0 -8px;gap:4px}
+  .skin{font-size:12.5px;padding-left:0;padding-right:0}
+}
+
 /* ================= Impostazioni: scelta del tema con miniature ================= */
 .skins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .skin{display:flex;flex-direction:column;align-items:center;gap:7px;padding:6px 4px 8px;border:2px solid transparent;border-radius:16px;background:none;font-size:13px;font-weight:600;color:var(--text)}
@@ -535,4 +597,5 @@ html[data-skin="notte"] .view-insight{
 .sp-notte-in .sp-b{border-radius:8px}
 .sp-auto .sp{padding-left:4px;padding-right:4px}
 .skin-h{margin:10px 0 0}
+@media (max-width:359px){.skins{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (forced-colors:active){.skin[aria-pressed="true"]{outline:2px solid CanvasText}}

@@ -104,7 +104,7 @@ export const Settings = {
     const cardItem = c => {
       const mine = Calc.canEditCard(c, App.uid);
       return item({ onclick: e => (mine ? Editors.card(c, e.currentTarget) : Detail.card(c, e.currentTarget)), attrs: { 'data-fk': 'set-card:' + c.id } },
-        h('span', { class: 'mini cs-' + c.style, 'aria-hidden': 'true' }),
+        h('span', { class: 'mini' + (c.shared ? ' wcash' : '') + ' cs-' + c.style, 'aria-hidden': 'true' }),
         h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name, mine || c.shared ? null : h('span', { class: 'ro' }, icon('lock', 12, 2.4), 'sola lettura')),
           h('span', { class: 'gs' }, (c.shared ? 'Di casa · condivisi' : Calc.personName(c.ownerId)) + (c.last4 ? ' · •••• ' + c.last4 : '') + (c.archived ? ' · archiviata' : ''))),
         h('span', { class: 'gv' }, Money.format(Calc.cardBalance(c, s.transactions, s.preSums))), chev());
@@ -121,7 +121,7 @@ export const Settings = {
 
     // categorie (condivise)
     const catItem = c => item({ onclick: e => Editors.category(c, e.currentTarget), attrs: { 'data-fk': 'set-cat:' + c.id } },
-      h('span', { class: 'txic sm', 'aria-hidden': 'true' }, icon(c.icon, 18)),
+      h('span', { class: 'txic sm', 'data-ic': c.icon, 'aria-hidden': 'true' }, icon(c.icon, 18)),
       h('span', { class: 'gl' }, h('span', { class: 'gt' }, c.name),
         h('span', { class: 'gs' }, (c.kind === 'income' ? 'Ricarica' : 'Spesa') + (c.archived ? ' · archiviata' : ''))), chev());
     const cats = s.categories.slice().sort((a, b) => (a.archived - b.archived) || (a.kind === b.kind ? 0 : a.kind === 'expense' ? -1 : 1));
