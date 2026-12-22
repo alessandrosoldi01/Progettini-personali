@@ -162,7 +162,7 @@ export const Editors = {
     const kindSeg = c ? null : h('div', { class: 'seg', role: 'group', 'aria-label': 'Tipo di categoria' }, [['expense', 'Spesa'], ['income', 'Ricarica']].map(([k, l]) =>
       h('button', { type: 'button', 'aria-pressed': String(st.kind === k), 'data-kind': k, onclick: () => { st.kind = k; kindSeg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === k))); } }, l)));
     const icons = h('div', { class: 'icons', role: 'group', 'aria-label': 'Icona' }, CAT_ICON_CHOICES.map(k => h('button', {
-      class: 'iconopt', type: 'button', 'aria-pressed': String(st.icon === k), 'aria-checked': String(st.icon === k), 'aria-label': ICON_NAMES[k] || k, 'data-icon': k,
+      class: 'iconopt', type: 'button', 'aria-pressed': String(st.icon === k), 'aria-checked': String(st.icon === k), 'aria-label': ICON_NAMES[k] || k, 'data-icon': k, 'data-ic': k,
       onclick: () => { st.icon = k; icons.querySelectorAll('.iconopt').forEach(b => { const on = b.dataset.icon === k; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-checked', String(on)); }); } }, icon(k, 22, 1.9))));
     const save = () => {
       const nm = name.value.trim();

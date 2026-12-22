@@ -41,7 +41,7 @@ export const Detail = {
     const bal = Calc.cardBalance(c, s.transactions, s.preSums);
     const preview = h('div', { class: 'preview', 'aria-hidden': 'true' },
       h('div', { class: 'wback cb-' + c.style }),
-      h('div', { class: 'wcard cs-' + c.style },
+      h('div', { class: 'wcard' + (c.shared ? ' wcash' : '') + ' cs-' + c.style },
         h('div', { class: 'wcard-top' }, h('span', { class: 'wcard-name' }, c.name), c.last4 ? h('span', { class: 'wcard-l4' }, '•••• ' + c.last4) : null),
         h('div', null, h('div', { class: 'wcard-own' }, 'Saldo calcolato · ' + owner), h('div', { class: 'wcard-bal' }, Money.format(bal)))));
     const rows = [row('Titolare', owner), row('Saldo attuale', Money.format(bal)), row('Saldo iniziale', Money.format(c.initialCents))];
