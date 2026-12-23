@@ -126,7 +126,8 @@ Spunta "Dividi" in Nuova spesa e "Spesa condivisa" nelle spese da prevedere: chi
 gli deve la quota (metà, o quella scritta a mano). `src/core/split.js`.
 
 - Sul movimento e sulla ricorrente: `splitCents`. In una ricorrente la quota segue in proporzione l'importo confermato.
-- In Home, a entrambi, "Giulia deve mandarti…" / "Devi mandare…". "Ricevuti" o "Mandati" registra **un giroconto** con
+- In Home, chi aspetta vede "Giulia deve mandarti…"; chi deve ha in cima l'avviso "Devi mandare…", a ogni apertura e
+  senza chiusura, finché non è saldata (1.6.1). "Ricevuti" o "Mandati" registra **un giroconto** con
   `settles: { idSpesa: centesimi }`; l'id dipende da cosa salda, quindi toccarlo in due non lo raddoppia.
 - Chi deve quanto si ricava dai movimenti: eliminando il giroconto la quota si riapre. Si vedono le spese caricate
   (ultimi 6 mesi, o tutte dopo aver aperto lo storico).
