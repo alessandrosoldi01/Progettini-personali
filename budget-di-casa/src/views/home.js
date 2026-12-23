@@ -37,6 +37,7 @@ export const Home = {
         Home.avatar(person)));
       view.append(SyncBar.el());
     }
+    const owe = Plus.oweAlert(); if (owe) view.append(owe);
     const tot = h('strong', { class: 'num', id: 'home-total' });
     Anim.money(tot, 'ptotal:' + me, Calc.personTotal(s, me), { fromZero: App.animateCards, splitEur: skin === 'minimal' });
     if (neu && Money.format(Calc.personTotal(s, me)).length > 10) tot.classList.add('long');
@@ -59,7 +60,7 @@ export const Home = {
       cards.length > 1 ? h('button', { class: 'pill', type: 'button', id: 'btn-reorder', 'data-fk': 'reorder', onclick: e => Editors.reorder(e.currentTarget) }, icon('reorder', neu ? 22 : 18), 'Riordina') : null));
     view.append(Plus.todayCard());
     if (neu) { const st = Story.homeCard(); if (st) view.append(st); }
-    for (const dir of ['in', 'out']) { const c = Plus.splitCard(dir); if (c) view.append(c); }
+    const owed = Plus.splitCard(); if (owed) view.append(owed);
     // ricorrenti da confermare (solo quelle sulle proprie carte)
     for (const r of Calc.pendingRecurring(s, today, me, cy)) view.append(Home.dueCard(r));
     // movimenti della carta selezionata

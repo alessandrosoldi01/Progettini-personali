@@ -76,12 +76,21 @@ export const Plus = {
       h('span', { class: 'px-t2' }, days, chev()),
       h('span', { class: 'px-line', 'aria-hidden': 'true' }, h('i', { style: { width: (over ? 100 : Math.max(0, 100 - used)).toFixed(1) + '%' } })));
   },
-  /** "Giulia deve mandarti 400 €" (dir 'in') o "Devi mandare 400 €" ('out'), finché non è saldata. */
-  splitCard(dir) {
-    const s = App.state, list = Split.open(s, s.me, dir), other = Calc.otherPerson(s.me);
+  /** Promemoria in cima alla Home di chi deve una quota: c'è a ogni apertura e non si chiude, sparisce quando è saldata. */
+  oweAlert() {
+    const s = App.state, list = Split.open(s, s.me, 'out'), other = Calc.otherPerson(s.me);
+    if (!list.length || !other) return null;
+    return h('button', { class: 'px px-owe', type: 'button', id: 'split-out', 'data-fk': 'split-out', onclick: e => Plus.open('splits', { dir: 'out', off: {}, date: App.today() }, e.currentTarget) },
+      icon('info', 24, 2.2),
+      h('span', { class: 'px-owe-t' }, h('b', null, 'Devi mandare ', h('span', { class: 'num' }, Money.format(Split.total(list))), ' ', h('span', { class: 'num' }, toWho(other))),
+        h('span', null, list.length === 1 ? 'Per: ' + Split.title(s, list[0].tx) : 'Per ' + list.length + ' spese divise')), chev());
+  },
+  /** "Giulia deve mandarti 400 €", finché non è saldata. */
+  splitCard() {
+    const dir = 'in', s = App.state, list = Split.open(s, s.me, dir), other = Calc.otherPerson(s.me);
     if (!list.length || !other) return null;
     return h('button', { class: 'px px-split', type: 'button', id: 'split-' + dir, 'data-fk': 'split-' + dir, onclick: e => Plus.open('splits', { dir, off: {}, date: App.today() }, e.currentTarget) },
-      h('span', { class: 'px-t1' }, h('span', null, dir === 'in' ? other.name + ' deve mandarti' : 'Devi mandare ' + toWho(other)), h('b', { class: 'px-num num' }, Money.format(Split.total(list)))),
+      h('span', { class: 'px-t1' }, h('span', null, other.name + ' deve mandarti'), h('b', { class: 'px-num num' }, Money.format(Split.total(list)))),
       h('span', { class: 'px-t2' }, list.length === 1 ? Split.title(s, list[0].tx) : list.length + ' spese', chev()));
   },
   headline(sel) {
