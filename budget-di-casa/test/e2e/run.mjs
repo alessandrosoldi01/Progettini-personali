@@ -331,8 +331,8 @@ try {
 
   await step('Alessandro: configurazione iniziale (carte con saldo iniziale, categorie predefinite)', async () => {
     await waitFor(async () => (await E.adminList('categories')).length === 13, '13 categorie predefinite create');
-    await A.page.click('#onb-start');
-    await expectText(A.page, '#onb-err', /Aggiungi almeno una carta/);
+    // se le categorie arrivano proprio ora la pagina si ridisegna e il messaggio si perde: si ritocca
+    await waitFor(async () => { await A.page.click('#onb-start'); return /Aggiungi almeno una carta/.test(await A.page.textContent('#onb-err')); }, 'errore senza carte');
     // ultime 4 cifre: un numero completo viene ridotto alle ultime 4 e segnalato
     await A.page.click('#onb-add-card');
     await A.page.waitForSelector('#dlg-sheet[open] #ce-name');

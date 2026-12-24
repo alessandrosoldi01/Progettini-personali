@@ -13,6 +13,7 @@ import { App, balanceNote } from '../app.js';
 import { Entry } from './entry.js';
 import { Editors } from './editors.js';
 import { Story } from './story.js';
+import { Moment } from '../ui/moment.js';
 import { Plus } from './plus.js';
 import { Split } from '../core/split.js';
 
@@ -263,9 +264,12 @@ export const Home = {
       input.setAttribute('aria-invalid', 'true'); input.focus(); return;
     }
     input.blur();
+    const c = Calc.card(App.state, r.cardId), before = Calc.cardBalance(c, App.state.transactions, App.state.preSums);
     ctx.actions.confirmRecurring(r, cents, App.cy());
     const q = Split.scale(r.splitCents, r.amountCents, cents), who = q ? Split.debtorOf(App.state, r.cardId) : null;
-    Toast.show(r.description + ' registrata: ' + Money.format(-cents) + (who ? '. ' + who.name + ' ti deve ' + Money.format(q) : ''));
+    const owes = who ? who.name + ' ti deve ' + Money.format(q) : null;
+    const quiet = Moment.money({ kind: 'expense', cents, title: r.description, card: c.name, before, extra: owes });
+    Toast.show(r.description + ' registrata: ' + Money.format(-cents) + (owes ? '. ' + owes : ''), { quiet });
     const t = $('#home-txs-title'); if (t) t.focus({ preventScroll: true });
   },
   skipDue(r) {

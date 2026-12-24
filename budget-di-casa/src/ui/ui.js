@@ -45,6 +45,7 @@ export const Toast = {
     if (!el) return;
     el.replaceChildren(icon(o.icon || 'check', 18, 2.4), h('span', null, msg));
     el.classList.toggle('nonav', $('#nav').hidden);
+    el.classList.toggle('quiet', !!o.quiet); // c'è già l'animazione: il messaggio resta solo per i lettori di schermo
     el.setAttribute('role', o.error ? 'alert' : 'status');
     el.classList.add('show');
     clearTimeout(Toast.timer);

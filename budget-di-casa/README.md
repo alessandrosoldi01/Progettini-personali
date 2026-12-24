@@ -120,6 +120,15 @@ Leggono i movimenti già salvati: calcoli di base, dati e regole di Firestore no
 - **Wallet predefinita**: alla prima apertura della 1.5 si passa a Wallet una volta sola; la Classica resta in Impostazioni.
 - **Icona nuova**: iOS non aggiorna quella già sulla schermata Home, va tolta e aggiunta di nuovo.
 
+## Momenti e pulsanti (1.8.0)
+
+- `src/ui/moment.js`: tre animazioni brevi (ricarica, spesa, quota saldata) con il saldo che passa da prima a dopo. Non
+  bloccano i tocchi, un tocco le chiude, con "Riduci movimento" non ci sono (resta il messaggio). La spesa sostituisce lo
+  scontrino stampato della 1.5.
+- Nell'avviso "Devi mandare…" c'è **Saldato**: una conferma e si registra il giroconto con le carte proposte. Toccando il
+  resto dell'avviso si scelgono spese, carte e data.
+- Pulsanti: pressione immediata, ritorno a molla e luce dal punto toccato (`src/styles/moment.css`).
+
 ## Speso sugli incassi (1.7.0)
 
 In Insight, "Avete speso X% dei vostri incassi mensili": spese del mese di budget di entrambi, divise per i movimenti

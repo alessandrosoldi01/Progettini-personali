@@ -9,6 +9,7 @@ import { Money } from '../core/money.js';
 import { Dates } from '../core/dates.js';
 import { Calc } from '../core/calc.js';
 import { Plan } from '../core/plan.js';
+import { Moment } from '../ui/moment.js';
 import { Split } from '../core/split.js';
 import { App } from '../app.js';
 import { Editors } from './editors.js';
@@ -80,10 +81,34 @@ export const Plus = {
   oweAlert() {
     const s = App.state, list = Split.open(s, s.me, 'out'), other = Calc.otherPerson(s.me);
     if (!list.length || !other) return null;
-    return h('button', { class: 'px px-owe', type: 'button', id: 'split-out', 'data-fk': 'split-out', onclick: e => Plus.open('splits', { dir: 'out', off: {}, date: App.today() }, e.currentTarget) },
-      icon('info', 24, 2.2),
-      h('span', { class: 'px-owe-t' }, h('b', null, 'Devi mandare ', h('span', { class: 'num' }, Money.format(Split.total(list))), ' ', h('span', { class: 'num' }, toWho(other))),
-        h('span', null, list.length === 1 ? 'Per: ' + Split.title(s, list[0].tx) : 'Per ' + list.length + ' spese divise')), chev());
+    const view = e => Plus.open('splits', { dir: 'out', off: {}, date: App.today() }, e.currentTarget);
+    return h('section', { class: 'px px-owe', 'aria-label': 'Da mandare ' + toWho(other) },
+      h('button', { class: 'px-owe-m', type: 'button', id: 'split-out', 'data-fk': 'split-out', onclick: view },
+        h('b', null, 'Devi mandare ', h('span', { class: 'num' }, Money.format(Split.total(list))), ' ', h('span', { class: 'num' }, toWho(other))),
+        h('span', null, list.length === 1 ? 'Per: ' + Split.title(s, list[0].tx) : 'Per ' + list.length + ' spese divise', chev())),
+      h('button', { class: 'btn px-owe-b', type: 'button', id: 'split-paid', 'data-fk': 'split-paid', 'aria-label': 'Saldato: ho mandato ' + Money.format(Split.total(list)) + ' ' + toWho(other), onclick: e => Plus.paid(e, view) }, icon('check', 18, 2.8), 'Saldato'));
+  },
+  /** "Saldato" dall'avviso: una conferma sola, con le carte proposte. Se nel frattempo le quote cambiano si ricontrolla. */
+  async paid(e, view) {
+    const s = App.state, list = Split.open(s, s.me, 'out'), other = Calc.otherPerson(s.me), key = l => l.map(x => x.tx.id + ':' + x.left).join();
+    if (!list.length) return;
+    const ev = { currentTarget: e.currentTarget }, k = Split.cards(s, list);
+    if (!k.fromId || !k.toId) { view(ev); return; }
+    const ok = await Dialog.confirm({ title: 'Hai mandato ' + Money.format(Split.total(list)) + ' ' + toWho(other) + '?',
+      message: 'Registro il passaggio con la data di oggi. L’app non sposta soldi: il bonifico si fa dalla banca.',
+      detail: 'Da ' + Calc.cardName(s, k.fromId) + ' a ' + Calc.cardName(s, k.toId), confirmText: 'Saldato', cancelText: 'Non ancora' });
+    if (!ok) return;
+    const now = Split.open(App.state, App.state.me, 'out');
+    if (key(now) !== key(list)) { Toast.show('Le quote sono appena cambiate: ricontrolla.', { icon: 'info' }); return; }
+    Plus.settle(now, { fromId: k.fromId, toId: k.toId, date: App.today() }, 'out');
+  },
+  /** Registra il giroconto delle quote e lo festeggia. */
+  settle(list, o, dir) {
+    const s = App.state, me = Calc.person(s.me), other = Calc.otherPerson(s.me), inc = dir === 'in';
+    const rest = Split.total(Split.open(s, s.me, 'in')) + Split.total(Split.open(s, s.me, 'out')) - Split.total(list);
+    const d = ctx.actions.settleSplits(list, o);
+    const quiet = Moment.settle({ cents: d.amountCents, from: inc ? other : me, to: inc ? me : other, even: rest === 0 });
+    Toast.show((inc ? 'Ricevuti ' : 'Saldato: ') + Money.format(d.amountCents) + ' su ' + Calc.cardName(s, o.toId), { quiet });
   },
   /** "Giulia deve mandarti 400 €", finché non è saldata. */
   splitCard() {
@@ -211,17 +236,16 @@ const VIEWS = {
     const tot = h('b', { class: 'num', id: 'splits-total' });
     const go = h('button', { class: 'btn btn-lg btn-primary', type: 'button', id: 'splits-save', onclick: () => {
       const l = on(); if (!l.length || !a.fromId || !a.toId) return;
-      const d = ctx.actions.settleSplits(l, { fromId: a.fromId, toId: a.toId, date: a.date });
       Plus.close();
-      Toast.show((inc ? 'Ricevuti ' : 'Mandati ') + Money.format(d.amountCents) + ' su ' + Calc.cardName(s, a.toId));
-    } }, inc ? 'Ricevuti' : 'Mandati');
+      Plus.settle(l, { fromId: a.fromId, toId: a.toId, date: a.date }, a.dir);
+    } }, inc ? 'Ricevuti' : 'Saldato');
     const upd = () => { const l = on(); tot.textContent = Money.format(Split.total(l)); go.disabled = !l.length || !a.fromId || !a.toId; };
     const sel = (id, cards, key) => { const e = h('select', { class: 'inp', id, onchange: () => { a[key] = e.value; } }, cards.map(c => h('option', { value: c.id }, c.name))); e.value = a[key] || ''; return e; };
     const date = h('input', { class: 'inp', id: 'splits-date', type: 'date', value: a.date, max: today, onchange: () => { if (Dates.isValid(date.value) && date.value <= today) a.date = date.value; else date.value = a.date; } });
     const none = !k.from.length ? (inc ? other.name : 'Tu') : null;
     upd();
     return { title, cls: 'px-pick', body: [
-      h('p', { class: 'px-lead' }, inc ? 'Quando ' + other.name + ' ti manda i soldi, spunta le spese e tocca “Ricevuti”.' : 'Quando hai mandato i soldi ' + toWho(other) + ', spunta le spese e tocca “Mandati”.'),
+      h('p', { class: 'px-lead' }, inc ? 'Quando ' + other.name + ' ti manda i soldi, spunta le spese e tocca “Ricevuti”.' : 'Quando hai mandato i soldi ' + toWho(other) + ', spunta le spese e tocca “Saldato”.'),
       h('div', { class: 'px-day' }, list.map(x => h('button', { class: 'txrow', type: 'button', 'aria-pressed': String(!a.off[x.tx.id]), 'data-split': x.tx.id, 'data-fk': 'split:' + x.tx.id, onclick: e => { a.off[x.tx.id] = !a.off[x.tx.id]; e.currentTarget.setAttribute('aria-pressed', String(!a.off[x.tx.id])); upd(); } },
         h('span', { class: 'px-ck', 'aria-hidden': 'true' }, icon('check', 16, 3)),
         h('span', { class: 'txmain' }, h('span', { class: 'txt' }, Split.title(s, x.tx)), h('span', { class: 'txs' }, Dates.short(x.tx.date) + ', spesa di ' + Money.format(x.tx.amountCents))), h('span', { class: 'txa' }, Money.format(x.left))))),

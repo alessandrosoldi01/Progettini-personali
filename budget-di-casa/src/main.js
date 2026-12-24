@@ -6,6 +6,7 @@ import { createRepo } from './data/repo.js';
 import { createStore } from './data/store.js';
 import { createActions } from './data/actions.js';
 import { Modal, Toast, Theme } from './ui/ui.js';
+import { initPress } from './ui/moment.js';
 import { Prefs } from './ui/prefs.js';
 import { Splash } from './ui/splash.js';
 import { SyncBar } from './ui/syncbar.js';
@@ -30,6 +31,7 @@ function start() {
   ctx.store = createStore({ repo: ctx.repo, storage: storage(), today: ctx.today, onlineFn: () => navigator.onLine !== false });
   ctx.actions = createActions({ repo: ctx.repo, store: ctx.store, today: ctx.today, onError: msg => Toast.error(msg) });
   Modal.init();
+  initPress();
   App.init();
   ctx.store.onChange(kind => App.onStoreChange(kind));
   window.addEventListener('online', () => SyncBar.update());

@@ -16,7 +16,7 @@ import { Editors } from './editors.js';
 import { Detail } from './detail.js';
 import { splitRow, splitState } from '../ui/split-row.js';
 import { Split } from '../core/split.js';
-import { printReceipt } from '../ui/print.js';
+import { Moment } from '../ui/moment.js';
 import { errorMessage } from '../data/actions.js';
 
 let receiptView = null; // lettura degli scontrini, caricata al primo uso
@@ -332,6 +332,7 @@ export const Entry = {
   commit(draft) {
     const st = Entry.st, s = App.state;
     let msg;
+    const bc = draft.type === 'transfer' ? null : Calc.card(s, draft.cardId), before = bc ? Calc.cardBalance(bc, s.transactions, s.preSums) : 0;
     if (st.editing) {
       msg = ctx.actions.updateTx(st.original, draft) ? 'Modifiche salvate' : 'Nessuna modifica da salvare';
     } else {
@@ -344,11 +345,12 @@ export const Entry = {
     const fc = Calc.card(s, draft.type === 'transfer' ? draft.fromCardId : draft.cardId);
     if (!st.editing && fc && !fc.archived && (fc.shared || fc.ownerUid === App.uid)) App.sel = fc.id;
     Modal.close($('#dlg-entry'));
-    Toast.show(msg);
-    if (!st.editing && draft.type === 'expense') {
+    let shown = false;
+    if (!st.editing && fc && draft.type !== 'transfer') {
       const c = Calc.category(s, draft.categoryId);
-      printReceipt({ title: draft.note || (c ? c.name : 'Spesa'), amount: Money.format(draft.amountCents), sub: (draft.note && c ? c.name + ', ' : '') + Calc.cardName(s, draft.cardId), date: Dates.long(draft.date), ic: c ? c.icon : 'tag' });
+      shown = Moment.money({ kind: draft.type, cents: draft.amountCents, title: draft.note || (c ? c.name : draft.type === 'income' ? 'Ricarica' : 'Spesa'), card: fc.name, before, extra: draft.splitCents ? Split.debtorOf(s, draft.cardId).name + ' ti deve ' + Money.format(draft.splitCents) : null });
     }
+    Toast.show(msg, { quiet: shown });
   },
   async remove() {
     const st = Entry.st, s = App.state, t = st.original; if (!t) return;
