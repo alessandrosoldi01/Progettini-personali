@@ -67,6 +67,14 @@ export const Plan = {
   },
 
   /** Frase in cima a Insight: { tone: 'ok'|'warn'|'over'|'info', title, text } o null se non c'è niente da dire. */
+  /** Quanto degli incassi del mese (solo i movimenti "Ricarica", non giroconti e prelievi) è già stato speso. pct null = nessuna ricarica. */
+  incomeShare(s, sel, cy) {
+    const txs = Plan.txs(s), r = cy.range(sel.y, sel.m), spent = Calc.sumExpenses(txs, r.from, r.to), income = Calc.sumIncome(txs, r.from, r.to);
+    let pct = income ? Math.round((spent / income) * 100) : null;
+    if (pct === 100 && spent !== income) pct = spent < income ? 99 : 101; // 100% solo se è proprio tutto
+    if (pct === 0 && spent) pct = 1;
+    return { spent, income, pct, left: income - spent };
+  },
   headline(s, sel, today, cy) {
     const cur = cy.label(today), c = cy.cmp(sel, cur);
     if (c > 0) return null;

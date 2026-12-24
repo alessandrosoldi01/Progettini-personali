@@ -120,6 +120,11 @@ Leggono i movimenti già salvati: calcoli di base, dati e regole di Firestore no
 - **Wallet predefinita**: alla prima apertura della 1.5 si passa a Wallet una volta sola; la Classica resta in Impostazioni.
 - **Icona nuova**: iOS non aggiorna quella già sulla schermata Home, va tolta e aggiunta di nuovo.
 
+## Speso sugli incassi (1.7.0)
+
+In Insight, "Avete speso X% dei vostri incassi mensili": spese del mese di budget di entrambi, divise per i movimenti
+registrati come "Ricarica" nello stesso mese. Giroconti, prelievi e quote ricevute non sono incassi. `Plan.incomeShare`.
+
 ## Spese condivise (1.6.0)
 
 Spunta "Dividi" in Nuova spesa e "Spesa condivisa" nelle spese da prevedere: chi paga registra l'importo intero, l'altra persona

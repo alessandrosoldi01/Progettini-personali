@@ -79,6 +79,7 @@ export const Insight = {
         h('div', { class: 'tile-s' }, isFuture ? 'Non ancora iniziato: ' + cy.text(sel.y, sel.m) : since + ', senza giroconti e prelievi')),
       Insight.compareTile(cmp, prevKnown, isFuture));
     const budget = Insight.budgetBox(s, txs, spent, r, isCur ? 'cur' : isFuture ? 'future' : 'past');
+    const inc = Plus.incomeBox(sel, isCur, isFuture);
     const cash = Insight.cashBox(s, txs, r, isCur);
     // grafici
     const charts = [
@@ -89,8 +90,8 @@ export const Insight = {
     const cards = Insight.cardsBox(s), movs = Insight.movimenti(s, b, cy);
     // stessi blocchi, ordine diverso: nella grafica Nuova prima il mese, poi i saldi di oggi
     const parts = Look.isNew()
-      ? [h('div', { class: 'isum' }, tiles, budget), Story.insightButton(sel), Plus.tools(), Story.yearButton(sel), ...charts, h('div', { class: 'ibal' }, hero, note, cards), cash, movs]
-      : [hero, note, tiles, budget, cash, Plus.tools(), ...charts, cards, movs];
+      ? [h('div', { class: 'isum' }, tiles, budget), inc, Story.insightButton(sel), Plus.tools(), Story.yearButton(sel), ...charts, h('div', { class: 'ibal' }, hero, note, cards), cash, movs]
+      : [hero, note, tiles, budget, inc, cash, Plus.tools(), ...charts, cards, movs];
     view.append(...parts.filter(Boolean));
     return view;
   },

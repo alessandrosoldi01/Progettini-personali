@@ -93,6 +93,20 @@ export const Plus = {
       h('span', { class: 'px-t1' }, h('span', null, other.name + ' deve mandarti'), h('b', { class: 'px-num num' }, Money.format(Split.total(list)))),
       h('span', { class: 'px-t2' }, list.length === 1 ? Split.title(s, list[0].tx) : list.length + ' spese', chev()));
   },
+  /** "Avete speso il 45% dei vostri incassi mensili": spese del mese sulle ricariche dello stesso mese. */
+  incomeBox(sel, isCur, isFuture) {
+    const cy = App.cy(), v = Plan.incomeShare(App.state, sel, cy);
+    if (isFuture && !v.income && !v.spent) return null;
+    const of = isCur ? 'dei vostri incassi mensili' : 'degli incassi di ' + cy.monthName(sel.m);
+    if (v.pct === null) return h('section', { class: 'px px-inc none', id: 'ins-income', 'aria-label': 'Speso sugli incassi' },
+      h('b', null, 'Nessun incasso ' + (isCur ? 'questo mese' : 'a ' + cy.monthName(sel.m))),
+      h('p', null, 'Segnate lo stipendio con “Ricarica” e qui vedrete quanta parte ne avete spesa.'));
+    const over = v.left < 0;
+    return h('section', { class: 'px px-inc' + (over ? ' over' : ''), id: 'ins-income', 'aria-label': 'Speso sugli incassi' },
+      h('p', { class: 'px-inc-t' }, 'Avete speso ', h('b', { class: 'px-num num' }, v.pct + '%'), ' ', h('span', null, of)),
+      h('span', { class: 'px-line', 'aria-hidden': 'true' }, h('i', { style: { width: Math.min(100, v.pct) + '%' } })),
+      h('p', null, Money.format(v.spent) + ' su ' + Money.format(v.income) + ' di ricariche. ', h('span', null, over ? 'Avete speso ' + Money.format(-v.left) + ' in più di quanto è entrato.' : v.left ? (isCur ? 'Restano ' : 'Sono rimasti ') + Money.format(v.left) + '.' : 'Li avete spesi tutti.')));
+  },
   headline(sel) {
     const v = Plan.headline(App.state, sel, App.today(), App.cy());
     if (!v) return null;

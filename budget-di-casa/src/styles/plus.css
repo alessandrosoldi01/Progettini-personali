@@ -218,3 +218,14 @@ html[data-skin="notte"] .px-split{margin-left:12px;margin-right:12px;width:calc(
 .px-owe-t .num{white-space:nowrap}
 .px-owe-t > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-skin="notte"] .px-owe{margin-left:12px;margin-right:12px;width:calc(100% - 24px)}
+/* Insight: quanta parte degli incassi del mese è già spesa */
+.px-inc{margin:14px 20px 0;padding:12px 16px 14px;border-radius:var(--rrad);background:var(--row)}
+.px-inc p > span{display:block}
+.px-inc p{margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
+.px-inc .px-inc-t{font-size:16px;color:var(--text)}
+.px-inc .px-line{margin:8px 0 10px}
+.px-inc.over .px-num{color:var(--warn)}
+.px-inc.over .px-line i{background:var(--warn)}
+.px-inc.none b{display:block;margin-bottom:4px;font-size:16px}
+html[data-skin="wallet"] .px-inc{background:#101A31}
+html[data-skin="notte"] .px-inc{margin-left:12px;margin-right:12px}

@@ -81,3 +81,12 @@ test('anno: totali, mesi, categorie, viaggi e immagine senza importi', () => {
   assert.equal(k('total').cents, 60000); assert.equal(k('months').top.name, 'ottobre'); assert.equal(k('months').low.name, 'novembre'); assert.equal(k('trips').trips[0].cents, 10000); assert.equal(k('cover').open, true);
   assert.deepEqual(StoryData.yearSlides(s, 2024, today, cy), []);
 });
+
+test('incassi: percentuale spesa, solo ricariche del mese, senza giroconti', () => {
+  const inc = (date, amountCents) => ex(date, amountCents, { type: 'income' }), tr = { id: 'g', type: 'transfer', date: today, amountCents: 99900, fromCardId: 'c', toCardId: 'd' };
+  const sh = l => Plan.incomeShare(state(l), { y: 2026, m: 12 }, cy);
+  assert.deepEqual(sh([inc('2026-11-27', 200000), inc('2026-11-26', 70000), inc('2026-12-27', 70000), tr, ex(today, 90000), ex('2026-11-26', 5000)]), { spent: 90000, income: 200000, pct: 45, left: 110000 });
+  assert.equal(sh([ex(today, 500), tr]).pct, null);
+  assert.equal(sh([inc(today, 100000), ex(today, 99900)]).pct, 99); assert.equal(sh([inc(today, 100000), ex(today, 100000)]).pct, 100); assert.equal(sh([inc(today, 100000), ex(today, 100001)]).pct, 101);
+  assert.equal(sh([inc(today, 100000), ex(today, 100)]).pct, 1); assert.equal(sh([inc(today, 100000)]).pct, 0);
+});
